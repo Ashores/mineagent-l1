@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'"><title>MineAgent · L1 v2 精修审核</title><link rel="stylesheet" href="ui.css"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self' http://*:18764; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'"><title>MineAgent · L1 v2 精修审核</title><link rel="stylesheet" href="ui.css?v=team1"></head>
 <body><section id="gate">
  <div class="landing">
   <div class="mast"><span class="brand">M</span><strong>MineAgent</strong><span class="mastSep"></span><span>综采工作面视觉评测</span><span class="grow"></span><span class="pill">L1　/　V2</span></div>
@@ -35,10 +35,10 @@
     <div class="lockicon"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v4"/></svg></div>
     <h2>打开标注项目</h2>
     <p>请选择项目负责人提供的访问文件。图片和掩码会在浏览器内解密，无需安装软件。</p>
-    <input type="file" id="access" hidden>
+    <input id="actor" maxlength="32" placeholder="标注人姓名或工号（留空自动分配代号）" autocomplete="off"><input type="file" id="access" hidden>
     <button id="choose"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7V5a1 1 0 0 1 1-1h6l3 3h7v3M2 10h20l-3 10H3z"/></svg>选择访问文件</button>
     <div id="feedback" role="status">也可将 .key 文件拖到此页面</div>
-    <div class="safetip"><b>进度保存在本机</b><br>换设备或清理浏览器前，请先导出审核备份。访问文件和备份请单独保管。</div>
+    <div class="safetip"><b>团队自动同步</b><br>解锁后，本机已有记录和新修改将同步到项目服务器。请连接校园网或 VPN，并允许浏览器访问本地网络。</div>
    </div>
   </div>
   <div class="gatefoot"><span>训练集 4,256 张　 ·　 测试集 2,128 张</span><span>建议使用桌面版 Chrome 或 Edge</span></div>
@@ -46,11 +46,11 @@
 </section>
 <dialog id="manual"><h2>在线审核说明</h2><p>按图号、场景或候选来源筛选。选择分工人数与组号后，可复制分工链接。分组按图号取余，同一批请使用相同人数。链接不含访问文件，分组仅用于分工。</p>
 <p>空格查看原图，滚轮缩放，左右方向键换图。点候选切换模型，使用画笔或橡皮修边。需要补标时先画框，再手绘并通过掩码。逐类选择查漏结论，六类均确认才计入已审完。</p>
-<p>每次修改后请确认显示“已存本机”。当前浏览器按访问范围分别保存，关闭页面后重新选择原访问文件即可继续。勿使用隐私模式。换设备、交接或清除浏览器数据前请导出 JSON，备份内含明文审核数据。可在另一台设备导入，合并有冲突时会提示。</p>
-<p>多人进度不会自动同步。全量用户可导入训练集备份，训练集用户不能导入含测试图的备份。请只使用一个标签页编辑。</p>
+<p>修改会先加密保存在本机，再自动同步到服务器。顶部显示“已同步”后即可换设备。离线期间切勿清除站点数据，请在原浏览器解锁并联网补传。请勿使用隐私窗口。</p>
+<p>多人修改同图产生冲突时，点击顶部同步状态比较版本并处理。标注人使用自填姓名或代号，分组仅供分工，访问范围由访问文件决定。请只使用一个标签页编辑。导出的备份包含明文审核记录。</p>
 <button class="light" id="closeHelp">知道了</button></dialog>
 <div id="work" hidden>
-<header><div class="brand">M</div><strong>MineAgent</strong><span class="rule"></span><b>L1 v2　精修审核</b><small id="scopeTag"></small><div class="grow"></div><small id="progress"></small><span id="state">正在加载</span><button id="help" class="dark">使用说明</button><label class="up">导入<input id="backup" type="file" accept=".json,application/json" hidden></label><button id="export" class="light">导出备份 ↓</button><button id="savedOnly" hidden class="dark">导出已存记录</button><button id="lock" class="dark">锁定</button></header>
+<header><div class="brand">M</div><strong>MineAgent</strong><span class="rule"></span><b>L1 v2　精修审核</b><small id="scopeTag"></small><div class="grow"></div><small id="progress"></small><button id="sync" class="dark">同步中…</button><span id="state">正在加载</span><button id="help" class="dark">使用说明</button><label class="up">导入<input id="backup" type="file" accept=".json,application/json" hidden></label><button id="export" class="light">导出备份 ↓</button><button id="savedOnly" hidden class="dark">导出已存记录</button><button id="lock" class="dark">锁定</button></header>
 <main>
 <aside>
 <div class="title">图像清单 <small id="total"></small></div>
@@ -66,7 +66,7 @@
 <div id="list"></div><div class="page"><button id="back">‹</button><small id="pages"></small><button id="more">›</button></div>
 </aside>
 <section class="center">
-<div class="bar"><strong id="uid">—</strong><small id="meta"></small><div class="grow"></div><button id="prev">← 上一张</button><button id="next">下一张 →</button></div>
+<div class="bar"><strong id="uid">—</strong><small id="meta"></small><small id="by"></small><div class="grow"></div><button id="prev">← 上一张</button><button id="next">下一张 →</button></div>
 <div class="bar tools">
 <label><input type="checkbox" id="mask" checked>掩码</label>
 <label><input type="checkbox" id="bbox" checked>框</label>
@@ -91,4 +91,8 @@
 <div class="caption">IoU 仅表示模型间一致性。点击实例定位。</div>
 <div id="cards"></div>
 </aside>
-</main></div><script src="storage.js"></script><script src="vault.js"></script><script src="app.js"></script></body></html>
+</main></div><script src="storage.js?v=team1"></script><script src="vault.js?v=team1"></script><script src="app.js?v=team1"></script><dialog id="teamPanel"><h2>团队同步</h2><p id="syncInfo"></p><p id="syncHint"></p>
+<div id="conflictList"></div>
+<div id="compareBox" hidden><h3 id="conflictId"></h3><b>本机版本</b><p id="localText"></p><b>服务器版本</b><p id="remoteText"></p>
+<button id="localCopy">先备份本机记录</button><button id="takeServer">采用服务器版本</button><button id="keepMine">保留本机并上传</button></div>
+<button class="light" id="retrySync">立即同步</button> <button id="closeTeam">关闭</button></dialog><script src="sync.js?v=team1"></script></body></html>

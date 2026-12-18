@@ -33,11 +33,11 @@ function save(){
    try{
       const r=await reviewStore.save(uid,{rev:data.rev,n:item.n,data:JSON.parse(serialized)});
       item.n=r.n;done=id;
-      if(id===seq){notify('已存本机');stats();tiles()}
+      if(id===seq){notify('已存本机');stats();tiles();teamSync.changed()}
    }catch(e){error=e.message;notify('保存失败',true);$('export').textContent='导出当前图';$('savedOnly').hidden=false;alert(error+' 请选择“导出当前图”保留本次修改，刷新后导入单图备份。如有冲突，请先核对其他窗口的编辑。')}
  });
 }
-window.onbeforeunload=e=>{if(seq!==done||drag){e.preventDefault();e.returnValue=''}};
+window.onbeforeunload=e=>{if(seq!==done||drag||teamSync.unsent()){e.preventDefault();e.returnValue=''}};
 function filter(){
  const c=+val('cat'),q=val('query').trim().toUpperCase(),s=val('source'),f=val('status');
  sel=data.images.filter(r=>{
@@ -95,7 +95,7 @@ async function openAt(i){
   if(selected<0&&r.items.length)selected=0;
   $('msg').textContent='';$('meta').textContent=row.split+' · '+row.scene+' · '+row.width+' × '+row.height+(row.helmet_without_person_ref?' · 核查人员':'');
   $('note').value=d.note;$('note').disabled=false;$('bc').value=val('cat')||'1';
-  panel();fit();setTool('view');
+  panel();fit();setTool('view');teamSync.state();
  }catch(e){if(t===token){$('msg').textContent='加载失败 · '+e.message+'  点击重试';$('msg').classList.add('retry')}}
 }
 // COCO compressed counts use signed 5-bit chunks and a delta from two runs back.
@@ -314,7 +314,7 @@ $('export').onclick=async()=>{await chain;if(!error){try{await reviewStore.expor
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'DsLMF_L1_review_v1',dataset_sha256:data.rev,categories:cats,reviews:[{uid:cur.row.uid,id:cur.row.id,scene:cur.row.scene,width:cur.row.width,height:cur.row.height,split:cur.row.split,helmet_without_person_ref:cur.row.helmet_without_person_ref,n:cur.n+1,updated:new Date().toISOString(),data:cur.d}]})]));a.download=cur.row.uid+'_unsaved.json';a.click()
 }};
 window.onkeydown=e=>{
- if($('work').hidden||$('work').inert||$('manual').open)return;
+ if($('work').hidden||$('work').inert||$('manual').open||$('teamPanel').open)return;
  if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)&&!(e.code==='Space'&&e.target.type==='checkbox'))return;
  if(e.key==='Escape'){if(drag?.kind==='box')drag=null;else if(drag)stop();setTool('view');return}
  if(drag)return;
@@ -366,10 +366,10 @@ $('backup').onchange=async e=>{
  await chain;if(error)return;
  $('work').inert=true;
  try{
-  const note=await reviewStore.importFile(f);data=await online.index();stats();filter();alert(note)
+  const note=await reviewStore.importFile(f);data=await online.index();stats();filter();teamSync.changed();alert(note)
  }catch(e){alert(e.message)}finally{$('work').inert=false}
 };
-$('lock').onclick=async()=>{await chain;if(!error)location.reload()};
+$('lock').onclick=async()=>{await chain;if(!error)teamSync.lock()};
 $('help').onclick=()=>$('manual').showModal();
 $('choose').onclick=()=>$('access').click();
 let unlocking=false;

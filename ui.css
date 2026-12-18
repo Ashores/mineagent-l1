@@ -65,3 +65,16 @@ header button.dark:hover,.up:hover{background:#315564}
 @media(max-width:1100px){header b,.rule{display:none}header{gap:6px;padding:0 10px}}
 @media(max-width:930px){header{padding:8px}#progress{order:8}}
 @media(max-width:760px){#gate{padding:22px 18px}.inside{display:block;padding:35px 0 24px}.rig,.intro p,.mastSep,.mastSep+span{display:none}h1 br{display:none}h1{font-size:clamp(23px,6.6vw,36px);margin:12px 0}.numbers{margin:12px 0 20px}.numbers b{font-size:21px}.gatefoot{flex-wrap:wrap;gap:8px}.cardGate h2{margin:15px 0 10px}.cardGate{padding:25px}.lockicon{height:40px;width:40px}}
+#actor{width:100%;height:42px;font:inherit;background:#f5f9fa;border:1px solid #cfdee1;color:#193340;border-radius:8px;margin:0 0 12px;padding:0 12px}
+#sync{color:#89ecd7;border:1px solid #30786c;background:#164548;border-radius:20px;white-space:nowrap}
+#sync[data-mode="down"],#sync[data-mode="warn"]{background:#663f2f;color:#ffdfa1;border-color:#bb7b4e}
+#sync[data-mode="wait"]{background:#234465;color:#cbebff}
+#by{cursor:pointer;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#097567}
+#teamPanel{max-width:min(580px,94vw);border:0;padding:26px;border-radius:14px;color:#173c46;box-shadow:0 14px 80px #02263366}
+#teamPanel::backdrop{background:#061c27a6}
+#teamPanel p{white-space:pre-wrap;overflow-wrap:anywhere;max-height:18vh;overflow:auto}
+#teamPanel h2{margin-top:0}#teamPanel button{margin:3px 2px 5px 0}
+#compareBox{padding:12px;background:#edf5f5;border-radius:8px;margin:10px 0}#conflictList{max-height:20vh;overflow:auto}
+header{gap:10px}header>*{white-space:nowrap}
+@media(max-width:1220px){header b,.rule,#state{display:none}}
+@media(max-width:980px){#scopeTag,#meta{display:none}header{gap:5px;flex-wrap:wrap;height:auto;min-height:58px}}

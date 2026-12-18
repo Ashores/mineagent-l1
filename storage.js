@@ -36,7 +36,10 @@
     return new Promise((resolve,reject)=>{
       const tx=ctx.db.transaction('entries','readwrite'),store=tx.objectStore('entries');
       let conflict=false;
-      tx.oncomplete=()=>resolve();
+      tx.oncomplete=()=>{
+        for(const entry of changes)ctx.local.set(entry.uid,entry.value);
+        resolve();
+      };
       tx.onabort=()=>reject(new Error(conflict?'其他窗口已更新审核记录，请先备份当前修改再刷新。':
           tx.error?.name==='QuotaExceededError'?'浏览器存储空间不足，请导出备份。':'审核记录写入失败'));
       for (const {expected,record} of changes) {
@@ -55,17 +58,21 @@
   function params(ctx,iv,uid,n) {
     return {name:'AES-GCM',iv,additionalData:enc.encode(JSON.stringify([ctx.name,uid,n]))};
   }
-  async function pack(ctx,uid,expected,data,updated) {
-    const iv=crypto.getRandomValues(new Uint8Array(12)),n=expected+1;
-    const cipher=await crypto.subtle.encrypt(params(ctx,iv,uid,n),ctx.key,enc.encode(JSON.stringify({data,updated})));
-    return {expected,record:{slot:ctx.slot.get(uid),n,iv,cipher}};
+  function edit(ctx,prev){
+    return {base:prev?.base||0,mid:crypto.randomUUID(),actor:ctx.actor,dirty:true,conflict:prev?.conflict||null};
+  }
+  async function pack(ctx,uid,expected,data,updated,sync=edit(ctx,ctx.local.get(uid)?.sync),same=false) {
+    const iv=crypto.getRandomValues(new Uint8Array(12)),n=expected+(same?0:1);
+    const value={n,data,updated,sync};
+    const cipher=await crypto.subtle.encrypt(params(ctx,iv,uid,n),ctx.key,enc.encode(JSON.stringify(value)));
+    return {expected,uid,value,record:{slot:ctx.slot.get(uid),n,iv,cipher}};
   }
   async function unpack(ctx,record) {
     const {slot,n,iv,cipher}=record,uid=ctx.ids[slot];
     try {
       const bytes=await crypto.subtle.decrypt(params(ctx,iv,uid,n),ctx.key,cipher);
-      const {updated,data}=JSON.parse(dec.decode(bytes));
-      return {n,updated,data};
+      const {updated,data,sync}=JSON.parse(dec.decode(bytes));
+      return {n,updated,data,sync:sync||edit(ctx)};
     } catch {
       fail('本机审核记录无法解密。请确认访问密钥和数据版本，原记录已保留。');
     }
@@ -125,28 +132,31 @@
         '查漏状态与实际审核判定冲突');
     }
   }
-  async function snapshot(ctx) {
+  async function snapshot(ctx,initialize=false) {
     const reviews=clone(ctx.seed),records=await read(ctx);
     for(let i=0;i<records.length;i+=32){
       await Promise.all(records.slice(i,i+32).map(async r=>{
         const uid=ctx.ids[r.slot];
-        reviews[uid]=await unpack(ctx,r);
+        const entry=await unpack(ctx,r);
+        if(initialize)ctx.local.set(uid,entry);
+        const {n,updated,data}=entry;
+        reviews[uid]={n,updated,data};
       }));
     }
     return reviews;
   }
-  async function init(index,key) {
+  async function init(index,key,actor,workspace) {
     check(key?.algorithm?.name==='AES-GCM'&&['encrypt','decrypt'].every(u=>key.usages.includes(u)),'请使用支持加密和解密的访问密钥');
     const ids=index.images.map(r=>r.uid).sort();
     const scope=[...new Set(index.images.map(r=>r.split))].sort().join('-');
-    const name='MineAgent-L1-v1:'+index.rev+':'+scope;
-    const ctx={name,key,rev:index.rev,cats:index.categories,ids,seed:clone(index.reviews||{}),
+    const name='MineAgent-L1-v1:'+index.rev+':'+scope+workspace;
+    const ctx={name,key,actor,local:new Map(),rev:index.rev,cats:index.categories,ids,seed:clone(index.reviews||{}),
       rows:new Map(index.images.map(row=>[row.uid,row])),slot:new Map(ids.map((uid,i)=>[uid,i]))};
     check(ctx.rows.size===ids.length,'索引含重复图号');
     for(const [uid,r] of Object.entries(ctx.seed))validate(ctx,uid,r.data);
     ctx.db=await openDB(name);
     let reviews;
-    try { reviews=await snapshot(ctx); }
+    try { reviews=await snapshot(ctx,true); }
     catch(e){ctx.db.close();throw e}
     session?.db.close();
     session=ctx;
@@ -156,6 +166,7 @@
     const ctx=active();check(ctx.rows.has(uid),'未找到图号');
     const entry=await read(ctx,ctx.slot.get(uid));
     const r=entry?await unpack(ctx,entry):clone(ctx.seed[uid]);
+    if(entry&&ctx.local.get(uid)?.n!==r.n)ctx.local.set(uid,r);
     return r?{n:r.n,data:r.data}:{n:0,data:null};
   }
   async function save(uid,{rev,n,data}) {
@@ -202,5 +213,66 @@
     await commit(ctx,writes);
     return '已导入 '+writes.length+' 张，跳过 '+(seen.size-writes.length)+' 张未变更或有冲突的图片。';
   }
-  window.reviewStore=Object.freeze({init,load,save,exportFile,importFile});
+  function pending(split){
+    const ctx=active(),writes=[],conflicts=[];
+    let size=0,total=0,actor='';
+    for(const [uid,{sync:m,data}] of ctx.local){
+      if(split&&ctx.rows.get(uid).split!==split)continue;
+      if(m.conflict){conflicts.push(uid);continue}
+      if(!m.dirty)continue;
+      total++;
+      if(!split||writes.length>=10||size>1500000||actor&&actor!==m.actor)continue;
+      actor=m.actor;
+      writes.push({uid,base:m.base,mid:m.mid,data});
+      size+=JSON.stringify(data).length;
+    }
+    return {writes,total,conflicts,actor};
+  }
+  async function merge(split,reply,sent){
+    const ctx=active(),plans=[],changed={};
+    const incoming=new Map();
+    for(const row of [...reply.changes,...reply.conflicts]){
+      check(ctx.rows.get(row.uid)?.split===split&&Number.isSafeInteger(row.v)&&row.v>0,'服务器记录分区或版本错误');
+      if(!incoming.has(row.uid)||incoming.get(row.uid).v<row.v)incoming.set(row.uid,row);
+    }
+    const ack=new Map(reply.acks.map(a=>[a.uid,a]));
+    for(const uid of new Set([...incoming.keys(),...ack.keys()])){
+      const old=ctx.local.get(uid),remote=incoming.get(uid),ok=ack.get(uid);
+      let m=old?.sync,replace=false;
+      if(ok){
+        const req=sent.find(w=>w.uid===uid&&w.mid===ok.mid);
+        check(req&&m&&ok.v>req.base,'服务器回执不匹配');
+        if(m.base===req.base&&!m.conflict){
+          m={...m,base:ok.v,dirty:m.mid!==req.mid};
+        }
+      }
+      if(remote&&remote.v>Math.max(m?.base||0,m?.conflict?.v||0)){
+        validate(ctx,uid,remote.data);
+        const same=old&&stable(old.data)===stable(remote.data);
+        if(m?.dirty&&!same){
+          m={...m,conflict:remote};
+        }else{
+          m={base:remote.v,actor:remote.actor,mid:remote.mid,dirty:false};
+          replace=!same;
+        }
+      }
+      if(m===old?.sync)continue;
+      const n=old?.n??ctx.seed[uid]?.n??0;
+      if(replace)changed[uid]={data:remote.data,n:n+1,updated:remote.updated};
+      const {data,updated}=replace?remote:old;
+      plans.push(await pack(ctx,uid,n,data,updated,m,!replace));
+    }
+    await commit(ctx,plans);
+    return changed;
+  }
+  const info=uid=>active().local.get(uid);
+  async function resolve(uid,v,keep){
+    const ctx=active(),local=info(uid),remote=local?.sync.conflict;
+    check(remote&&remote.v===v,'对方又更新了这张图，请重新比较。');
+    const next=keep?local:remote;
+    const sync=keep?edit(ctx,{base:v}):{base:v,actor:remote.actor,mid:remote.mid,dirty:false};
+    await commit(ctx,[await pack(ctx,uid,local.n,next.data,keep?new Date().toISOString():next.updated,sync)]);
+    return {data:next.data,n:local.n+1};
+  }
+  window.reviewStore=Object.freeze({init,load,save,exportFile,importFile,pending,merge,resolve,info});
 })();

@@ -10,3 +10,4 @@
 !/vault/**/
 !/vault/**/*.bin
 !/vault/*.bin
+!/sync.js
