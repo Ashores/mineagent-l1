@@ -1,0 +1,12 @@
+*
+!/.gitignore
+!/.nojekyll
+!/index.html
+!/app.js
+!/ui.css
+!/storage.js
+!/vault.js
+!/vault/
+!/vault/**/
+!/vault/**/*.bin
+!/vault/*.bin
