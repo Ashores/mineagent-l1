@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'"><title>MineAgent · L1 v2 精修审核</title><link rel="stylesheet" href="ui.css"></head>
+<body><section id="gate">
+ <div class="landing">
+  <div class="mast"><span class="brand">M</span><strong>MineAgent</strong><span class="mastSep"></span><span>综采工作面视觉评测</span><span class="grow"></span><span class="pill">L1　/　V2</span></div>
+  <div class="inside">
+   <div class="intro"><div class="over"><i></i> DsLMF　/　实例分割</div>
+    <h1>综采工作面<br><em>标注工作台</em></h1>
+    <p>逐图检查人员、设备和大块煤的实例轮廓，<br>修正重叠与漏标，记录审核依据。</p>
+    <div class="numbers"><div><b>6,384</b><span>原始图像</span></div><div><b>32,778</b><span>候选实例</span></div><div><b>6</b><span>审核类别</span></div></div>
+    <svg viewBox="0 0 480 174" role="img" aria-label="液压支架与输送机线稿" class="rig">
+     <defs>
+      <pattern id="hash" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path d="M0 0 V5" stroke="#7ce9d2" opacity=".22" stroke-width="2"/></pattern>
+      <g id="unit" stroke-linejoin="round" stroke="#8bcdc6" fill="#102f3a" stroke-width="1.3">
+       <path d="M20 22L64 11H184L199 16L191 24H69L27 34Z" fill="url(#hash)"/><path d="M24 33L2 59L8 63L40 32M72 25L58 100H70L82 25M60 77L69 27M109 25L125 98H136L120 25M128 74L119 31"/>
+       <path d="M145 26L181 83L187 78L161 24M173 73L155 104H167L183 88L190 106H202L187 78" fill="#193f49"/>
+       <path d="M49 101H197L205 112H39V106Z"/><path d="M44 108H198M62 76L75 76M118 71H131M74 19H182M59 100L66 79M73 99L78 79"/>
+       <circle cx="155" cy="19" r="3"/><circle cx="182" cy="82" r="4"/>
+      </g>
+     </defs>
+     <g fill="none" stroke="#669594" stroke-width=".7" opacity=".55"><path d="M0 165H480M2 152H475M8 2V170M6 5H477" stroke-dasharray="3 5"/></g>
+     <g transform="translate(186 53) scale(.53)" opacity=".46"><use href="#unit"/></g>
+     <g transform="translate(201 34) scale(.71)" opacity=".62"><use href="#unit"/></g>
+     <g transform="translate(221 14) scale(.91)" opacity=".85"><use href="#unit"/></g>
+     <g transform="translate(238 6) scale(1.12)"><use href="#unit"/></g>
+     <g stroke="#57d6ba" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="#133540">
+      <path d="M40 138L49 127H210L226 139H269V149H29V141Z"/><path d="M100 127V86L114 78H165L181 90V123H158L147 115H120L113 127Z" fill="url(#hash)"/>
+      <path d="M111 87H160L170 94V108H109ZM62 111L101 89V105L72 121ZM179 99L208 80L216 88L181 115Z"/>
+      <g id="drum"><circle cx="58" cy="112" r="24"/><circle cx="58" cy="112" r="18"/><circle cx="58" cy="112" r="5"/><path d="M58 85V106M58 118V139M31 112H52M64 112H85M39 93L54 108M62 116L77 131M39 131L54 116M62 108L77 93"/></g>
+      <use href="#drum" transform="translate(161 -31)"/><path d="M41 143H259M94 136H189"/>
+     </g>
+    </svg>
+   </div>
+   <div class="cardGate">
+    <div class="lockicon"><svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v4"/></svg></div>
+    <h2>打开标注项目</h2>
+    <p>请选择项目负责人提供的访问文件。图片和掩码会在浏览器内解密，无需安装软件。</p>
+    <input type="file" id="access" hidden>
+    <button id="choose"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7V5a1 1 0 0 1 1-1h6l3 3h7v3M2 10h20l-3 10H3z"/></svg>选择访问文件</button>
+    <div id="feedback" role="status">也可将 .key 文件拖到此页面</div>
+    <div class="safetip"><b>进度保存在本机</b><br>换设备或清理浏览器前，请先导出审核备份。访问文件和备份请单独保管。</div>
+   </div>
+  </div>
+  <div class="gatefoot"><span>训练集 4,256 张　 ·　 测试集 2,128 张</span><span>建议使用桌面版 Chrome 或 Edge</span></div>
+ </div>
+</section>
+<dialog id="manual"><h2>在线审核说明</h2><p>按图号、场景或候选来源筛选。选择分工人数与组号后，可复制分工链接。分组按图号取余，同一批请使用相同人数。链接不含访问文件，分组仅用于分工。</p>
+<p>空格查看原图，滚轮缩放，左右方向键换图。点候选切换模型，使用画笔或橡皮修边。需要补标时先画框，再手绘并通过掩码。逐类选择查漏结论，六类均确认才计入已审完。</p>
+<p>每次修改后请确认显示“已存本机”。当前浏览器按访问范围分别保存，关闭页面后重新选择原访问文件即可继续。勿使用隐私模式。换设备、交接或清除浏览器数据前请导出 JSON，备份内含明文审核数据。可在另一台设备导入，合并有冲突时会提示。</p>
+<p>多人进度不会自动同步。全量用户可导入训练集备份，训练集用户不能导入含测试图的备份。请只使用一个标签页编辑。</p>
+<button class="light" id="closeHelp">知道了</button></dialog>
+<div id="work" hidden>
+<header><div class="brand">M</div><strong>MineAgent</strong><span class="rule"></span><b>L1 v2　精修审核</b><small id="scopeTag"></small><div class="grow"></div><small id="progress"></small><span id="state">正在加载</span><button id="help" class="dark">使用说明</button><label class="up">导入<input id="backup" type="file" accept=".json,application/json" hidden></label><button id="export" class="light">导出备份 ↓</button><button id="savedOnly" hidden class="dark">导出已存记录</button><button id="lock" class="dark">锁定</button></header>
+<main>
+<aside>
+<div class="title">图像清单 <small id="total"></small></div>
+<div class="filters">
+<select id="team" aria-label="分工人数"></select><select id="assign" aria-label="人员分组"></select><button id="share">复制分工链接</button>
+<input id="query"  placeholder="搜索图号 / 场景键">
+<select id="split"><option value="train">训练集</option><option value="test">测试集</option><option value="">全部分区</option></select>
+<select id="cat"><option value="">全部类别</option></select>
+<select id="source"><option value="">全部候选来源</option><option value="added">二轮新增</option><option value="edited">二轮修边</option><option value="merged">二轮合并</option><option value="hat">有帽无人候选</option><option value="reference">原框分割</option><option value="discovery">全图补检</option><option value="absent">没有候选</option><option value="hint">待排查框</option><option value="high">优先复核</option></select>
+<select id="status"><option value="">全部进度</option><option value="todo">未审完</option><option value="missing">有漏标</option><option value="revise">需修订</option><option value="done">已审完</option></select>
+</div>
+<label class="special"><input id="helm" type="checkbox">原有安全帽框但缺人员及行为框</label><div class="caption" id="scope">选择类别后按该类筛选</div>
+<div id="list"></div><div class="page"><button id="back">‹</button><small id="pages"></small><button id="more">›</button></div>
+</aside>
+<section class="center">
+<div class="bar"><strong id="uid">—</strong><small id="meta"></small><div class="grow"></div><button id="prev">← 上一张</button><button id="next">下一张 →</button></div>
+<div class="bar tools">
+<label><input type="checkbox" id="mask" checked>掩码</label>
+<label><input type="checkbox" id="bbox" checked>框</label>
+<label><input type="checkbox" id="solo">仅选中</label>
+<input type="range" id="opacity" title="掩码不透明度" min="10" max="95" value="52">
+<div class="grow"></div><button id="minus">−</button><button id="fit">适应</button><button id="plus">＋</button>
+</div>
+<div id="stage"><canvas id="photo"></canvas><div id="msg">正在读取影像…</div></div>
+<div class="bar tools" id="drawbar"><button data-tool="view" class="on">选择 / 平移</button><button data-tool="add">画笔</button><button data-tool="remove">橡皮</button><small>笔径</small><input id="size" type="range" min="1" max="64" value="12"><button id="undo">撤销一笔</button><button id="reset">还原掩码</button></div>
+<div id="tip" class="caption"></div>
+<div class="foot">
+<div class="row"><b>漏标补框</b><select id="bc"></select><button id="newbox">＋ 拖动补框</button><div class="grow"></div><small>原图像素 XYWH</small></div>
+<div id="hints"></div><div id="extra"></div>
+<textarea rows="2" maxlength="12000" id="note" placeholder="审核备注 · 遮挡、边界争议、补标说明…"></textarea>
+</div>
+</section>
+<aside class="right">
+<div class="title">逐类查漏 <small id="cc"></small></div>
+<div class="caption">缺标签不代表无目标，请检查整幅原图。</div>
+<div id="checks"></div>
+<div class="title">候选实例 <small id="ic"></small></div>
+<div class="caption">IoU 仅表示模型间一致性。点击实例定位。</div>
+<div id="cards"></div>
+</aside>
+</main></div><script src="storage.js"></script><script src="vault.js"></script><script src="app.js"></script></body></html>
