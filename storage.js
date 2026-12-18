@@ -213,20 +213,23 @@
     await commit(ctx,writes);
     return '已导入 '+writes.length+' 张，跳过 '+(seen.size-writes.length)+' 张未变更或有冲突的图片。';
   }
+  const sizes=new WeakMap();
   function pending(split){
-    const ctx=active(),writes=[],conflicts=[];
+    const ctx=active(),writes=[],conflicts=[],oversize=[];
     let size=0,total=0,actor='';
     for(const [uid,{sync:m,data}] of ctx.local){
       if(split&&ctx.rows.get(uid).split!==split)continue;
       if(m.conflict){conflicts.push(uid);continue}
       if(!m.dirty)continue;
+      if(!sizes.has(data))sizes.set(data,enc.encode(JSON.stringify(data)).length);
+      if(sizes.get(data)>2097152){oversize.push(uid);continue}
       total++;
       if(!split||writes.length>=10||size>1500000||actor&&actor!==m.actor)continue;
       actor=m.actor;
       writes.push({uid,base:m.base,mid:m.mid,data});
-      size+=JSON.stringify(data).length;
+      size+=sizes.get(data);
     }
-    return {writes,total,conflicts,actor};
+    return {writes,total,conflicts,actor,oversize};
   }
   async function merge(split,reply,sent){
     const ctx=active(),plans=[],changed={};
