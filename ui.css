@@ -78,3 +78,60 @@ header button.dark:hover,.up:hover{background:#315564}
 header{gap:10px}header>*{white-space:nowrap}
 @media(max-width:1220px){header b,.rule,#state{display:none}}
 @media(max-width:980px){#scopeTag,#meta{display:none}header{gap:5px;flex-wrap:wrap;height:auto;min-height:58px}}
+
+#crossFilter,#crossStatus{grid-column:1/-1}
+.tile small{white-space:normal;overflow-wrap:anywhere;text-wrap:pretty}
+#crossFilter{color:#056256;background:#eff9f7;border-color:#b3dfd7}
+#crossStatus{display:flex;align-items:center;justify-content:space-between;gap:5px;font-size:12px;color:#85501e}
+#crossStatus button{font-size:12px;padding:3px 5px}
+#crossBar{margin:0 12px 8px;padding:8px 9px;border:1px solid #cde7e2;background:#eff9f7;border-radius:8px;color:#145951}
+#crossBar label{display:inline-flex;align-items:center;white-space:nowrap;gap:3px;cursor:pointer}
+#crossBar input{margin-left:0}
+#crossBar .line{justify-content:space-between;gap:4px}
+#crossBar .line+.line{margin-top:5px}
+#crossBar,#crossCounts,#crossUse,#crossReview,.crossBadge{font-size:12px}
+#crossBar button{flex:1;padding:5px 7px}
+#crossBar #crossUse{flex:1.45}
+#crossReview{color:#075c52;background:#fff;border-color:#9accc3}
+#crossReview:hover:not(:disabled){background:#d8f4ed}
+#crossReview:disabled{opacity:.65}
+#crossCounts{font-weight:600;line-height:1.45}
+#crossUse{background:#087a6a;color:white;border-color:#087a6a;padding:5px 8px}
+#crossUse:hover:not(:disabled){background:#046553}
+#crossUse:disabled{background:#dae6e5;color:#54726e;border-color:#c4dcd8;opacity:1}
+.crossBadge{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;margin:6px 0;padding:4px 6px;border-radius:5px;background:#eef3f7;color:#324b61}
+.crossBadge span:first-child{font-weight:600}
+.crossBadge.agreed{background:#dff6ed;color:#095d50}
+.crossBadge.risk{background:#fff0d8;color:#8f481b}
+.crossWhy{overflow-wrap:anywhere;white-space:pre-line}
+#hints [data-cross-hint]{color:#155d75;border-color:#8eceed;background:#eaf9ff}
+#hints [data-cross-hint].active{color:#fff;background:#095e78}
+@media(max-height:820px){
+ .right .title{padding:9px 12px 6px}
+ .right .caption{padding:0 12px 7px}
+ .check{margin-bottom:3px}
+ .check select{padding:3px 7px}
+}
+@media(max-width:1160px){#crossBar{margin:0 9px 7px;padding:6px 7px}}
+#crossDialog{width:min(820px,94vw);max-height:92vh;border:0;border-radius:15px;color:#183542;padding:clamp(14px,2.6vw,26px);box-shadow:0 20px 70px #071f3180}
+#crossDialog::backdrop{background:#081f2cba}
+#crossTitle{font-size:19px;margin:0 0 16px}
+.crossPreview{display:grid;grid-template-columns:minmax(0,1fr) minmax(315px,1fr);gap:18px;align-items:center}
+#crossRaw{position:static;width:100%;height:auto;max-height:32vh;object-fit:contain;background:#101b23;cursor:auto;display:block;border-radius:6px;margin-bottom:6px;touch-action:auto}
+.crossPreview table{border-collapse:collapse;width:100%;font-size:13px;text-align:center}
+.crossPreview th,.crossPreview td{padding:7px 3px;border-bottom:1px solid #e4eeef}
+.crossPreview thead{background:#ebf7f4;color:#0c6257}
+#crossRows td:last-child{color:#096558}
+#crossRows td.fixed{color:#627484}
+#crossWarning{font-size:14px;line-height:1.65;background:#fff6e3;color:#754306;padding:12px 14px;border-radius:9px;margin:14px 0}
+#crossStale{color:#964632;margin:8px 0}
+.crossDecide{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:9px}
+#crossCommit{background:#087a6a;color:#fff;border-color:#087a6a}
+#crossCommit:hover:not(:disabled){background:#046553}
+@media(max-width:650px){
+ .crossPreview{display:block}
+ #crossRaw{display:none}
+ .crossPreview table{margin-top:8px;font-size:12px}
+ .crossPreview th,.crossPreview td{padding:5px 1px}
+ .crossDecide button{padding:6px;font-size:12px}
+}

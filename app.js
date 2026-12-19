@@ -27,7 +27,7 @@ function stats(){
 function save(){
  if(!cur||error)return;
  const item=cur,uid=item.row.uid,id=++seq,serialized=JSON.stringify(item.d);
- data.reviews[uid]={data:{checks:item.d.checks,actions:item.d.actions,boxes:item.d.boxes}};notify('正在保存…');
+ data.reviews[uid]={data:{checks:item.d.checks,actions:item.d.actions,boxes:item.d.boxes,edits:item.d.edits,models:item.d.models}};notify('正在保存…');
  chain=chain.then(async()=>{
    if(error)return;
    try{
@@ -46,6 +46,7 @@ function filter(){
   if(q&&!(''+r.uid+' '+r.scene).toUpperCase().includes(q))return false;
   const a=c?r.items.filter(a=>a[0]===c):r.items,d=data.reviews[r.uid]?.data;
   if(val('assign')!=='all'&&Number(r.id)%Number(val('team'))!==Number(val('assign')))return false;
+  if(!assist.include(r,c,d))return false;
   if(s==='hint'&&!r.hints.some(h=>!c||h.category_id===c))return false;
   if(s==='added'&&!a.some(o=>o[3]>31619))return false;
   if(s==='edited'&&!a.some(o=>o[4]))return false;
@@ -54,7 +55,7 @@ function filter(){
   if(s==='absent'&&a.length)return false;
   if(s==='high'&&!a.some(o=>o[2]==='high'))return false;
   if(['reference','discovery'].includes(s)&&!a.some(o=>o[1]===s))return false;
-  if(c&&!s&&!f&&!a.length)return false;
+  if(c&&!s&&!f&&!val('crossFilter')&&!a.length)return false;
   if(f==='todo'&&reviewed(r,c)||f==='done'&&!reviewed(r,c))return false;
   if(f==='missing'&&!(c?d?.checks[c]==='missing':Object.values(d?.checks||{}).includes('missing')))return false;
   if(f==='revise'&&!a.some(o=>d?.actions[o[3]]==='revise'))return false;
@@ -70,7 +71,7 @@ function tiles(){
  const top=$('list').scrollTop;
  $('list').innerHTML=sel.slice(page*step,(page+1)*step).map((r,j)=>{
   const i=j+page*step,ok=reviewed(r),high=r.items.some(a=>a[2]==='high'),add=r.items.filter(a=>a[1]==='discovery').length;
-  return '<button class="tile '+(idx===i?'selected':'')+'" data-index="'+i+'"><div class="line"><b>'+esc(r.uid)+'</b><span class="grow"></span><span class="tag '+(ok?'ok':high?'hot':'')+'">'+(ok?'已审完':high?'优先复核':data.reviews[r.uid]?'审核中':'待审核')+'</span></div><small>'+esc(r.scene)+' · '+r.items.length+' 实例 · '+add+' 补检'+(r.hints.length?' · '+r.hints.length+' 待查框':'')+'</small></button>'
+  return '<button class="tile '+(idx===i?'selected':'')+'" data-index="'+i+'"><div class="line"><b>'+esc(r.uid)+'</b><span class="grow"></span><span class="tag '+(ok?'ok':high?'hot':'')+'">'+(ok?'已审完':high?'优先复核':data.reviews[r.uid]?'审核中':'待审核')+'</span></div><small>'+esc(r.scene)+' · '+r.items.length+' 实例 · '+add+' 补检'+assist.tile(r)+(r.hints.length?' · '+r.hints.length+' 待查框':'')+'</small></button>'
  }).join('')||'<div class="empty">没有匹配的图像</div>';
  $('list').scrollTop=top;
 }
@@ -82,6 +83,7 @@ async function openAt(i){
  $('prev').disabled=i===0;$('next').disabled=i>=sel.length-1;
  cur=null;manual=-1;selected=-1;historyMask=[];drag=null;cursor=null;hold=false;
  $('cards').innerHTML=$('hints').innerHTML=$('checks').innerHTML=$('extra').innerHTML=$('cc').textContent=$('ic').textContent=$('meta').textContent='';
+ assist.clear();
  $('solo').checked=false;$('note').value='';$('note').disabled=true;
  $('msg').classList.remove('retry');$('msg').textContent=sel.length?'正在读取…':'没有符合条件的图片';$('uid').textContent=sel[i]?.uid||'—';
  fit();setTool('view');if(!sel[i])return;
@@ -95,7 +97,7 @@ async function openAt(i){
   if(selected<0&&r.items.length)selected=0;
   $('msg').textContent='';$('meta').textContent=row.split+' · '+row.scene+' · '+row.width+' × '+row.height+(row.helmet_without_person_ref?' · 核查人员':'');
   $('note').value=d.note;$('note').disabled=false;$('bc').value=val('cat')||'1';
-  panel();fit();setTool('view');teamSync.state();
+  assist.initial();panel();fit();setTool('view');teamSync.state();
  }catch(e){if(t===token){$('msg').textContent='加载失败 · '+e.message+'  点击重试';$('msg').classList.add('retry')}}
 }
 // COCO compressed counts use signed 5-bit chunks and a delta from two runs back.
@@ -137,10 +139,11 @@ function panel(){
  let top=$('cards').scrollTop;
  $('cards').innerHTML=cur.items.map((a,i)=>{
   const k=a.category_id;
-  return '<div class="card '+(i===selected?'selected':'')+'" data-i="'+i+'"><div class="line">'+dot(k)+'<b>'+esc(cats[k])+'</b><span class="tag '+(a.source==='discovery'?'hot':'')+'">'+(a.id>31619?'二轮新增':a.source==='discovery'?'全图补检':'原框分割')+'</span><span class="grow"></span><small>#'+a.id+'</small></div><small>IoU '+pct(a.iou)+' · '+({high:'优先复核',medium:'常规复核',low:'快速复核'}[a.priority]||'待查')+(a.score!=null?' · 置信度 '+pct(a.score):'')+(d.edits[a.id]?' · 已修改':'')+'</small>'+(a.flags?.length?'<small style="color:#a05423">'+esc(a.flags.join(' · '))+'</small>':'')+modelSelector(a,d)+'<div class="votes">'+['accept','revise','reject'].map(v=>'<button data-v="'+v+'" class="'+(d.actions[a.id]===v?v:'')+'">'+text[v]+'</button>').join('')+'</div></div>'
+  return '<div class="card '+(i===selected?'selected':'')+'" data-i="'+i+'"><div class="line">'+dot(k)+'<b>'+esc(cats[k])+'</b><span class="tag '+(a.source==='discovery'?'hot':'')+'">'+(a.id>31619?'二轮新增':a.source==='discovery'?'全图补检':'原框分割')+'</span><span class="grow"></span><small>#'+a.id+'</small></div><small>IoU '+pct(a.iou)+' · '+({high:'优先复核',medium:'常规复核',low:'快速复核'}[a.priority]||'待查')+(a.score!=null?' · 置信度 '+pct(a.score):'')+(d.edits[a.id]?' · 已修改':'')+'</small>'+(a.flags?.length?'<small style="color:#a05423">'+esc(a.flags.join(' · '))+'</small>':'')+assist.badge(a,d)+modelSelector(a,d)+'<div class="votes">'+['accept','revise','reject'].map(v=>'<button data-v="'+v+'" class="'+(d.actions[a.id]===v?v:'')+'">'+text[v]+'</button>').join('')+'</div></div>'
  }).join('')||'<div class="empty">没有候选，请逐类检查是否需要补框。</div>';
- $('cards').scrollTop=top;
+ assist.render();$('cards').scrollTop=top;
  $('hints').innerHTML=cur.row.hints.map((h,i)=>'<div class="batch"><button title="定位待排查框" data-hint="'+i+'">? '+(i+1)+' '+esc(cats[h.category_id])+' · '+esc(h.reason)+'</button><button data-create="'+i+'">转补框</button></div>').join('');
+ assist.hints();
  $('extra').innerHTML=d.boxes.map((b,i)=>'<div class="batch"><button title="选中补框并手绘掩码" class="'+(i===manual?'on':'')+'" data-edit="'+i+'">'+esc(cats[b.category_id])+' '+b.bbox.join(',')+' · 手绘</button><button data-pass="'+i+'" class="'+(b.accepted?'on':'')+'">'+(b.accepted?'已通过':'通过')+'</button><button title="删除" data-del="'+i+'">×</button></div>').join('');
  paint()
 }
@@ -168,7 +171,7 @@ $('cards').onclick=e=>{
  if(v==='accept'&&d.edits[a.id]&&d.edits[a.id].counts===emptyCounts()){alert('空掩码不能通过');return}
  if(d.actions[a.id]===v)delete d.actions[a.id];else d.actions[a.id]=v;
  if(d.checks[a.category_id]!=='missing')delete d.checks[a.category_id];save()
- }choose(i);if(!v)focusBox(a.bbox)
+ }choose(v?assist.afterVote(i):i);if(!v)focusBox(a.bbox)
 };
 function emptyCounts(){let m=document.createElement('canvas');m.width=cur.row.width;m.height=cur.row.height;return encode(m).counts}
 function manualMap(b,row){
@@ -178,6 +181,8 @@ function manualMap(b,row){
 function selectManual(i){selected=-1;manual=i;historyMask=[];setTool('view');panel()}
 $('hints').onclick=e=>{
  const t=e.target.dataset;
+ if(t.crossAdd!=null){assist.add(+t.crossAdd);return}
+ if(t.crossHint!=null){assist.focus(+t.crossHint);return}
  if(t.hint==null&&t.create==null)return;
  const h=cur.row.hints[+(t.hint??t.create)];$('bbox').checked=true;$('solo').checked=false;focusBox(h.bbox);
  if(t.create!=null){
@@ -228,6 +233,7 @@ function paint(){
    ctx.save();ctx.strokeStyle='#ffdc30';ctx.lineWidth=2/zoom;ctx.strokeRect(...h.bbox);
    ctx.font='bold '+(14/zoom)+'px sans-serif';ctx.fillStyle='#ffdc30';ctx.fillText('? '+(i+1),h.bbox[0]+3/zoom,h.bbox[1]+16/zoom);ctx.restore();
  });
+ assist.outline(ctx);
  cur.d.boxes.forEach((b,i)=>{
   if(chk('solo')&&i!==manual)return;
   ctx.save();if(chk('mask')){ctx.globalAlpha=val('opacity')/100;ctx.drawImage(cur.manuals[i],0,0);ctx.globalAlpha=1}
@@ -314,12 +320,12 @@ $('export').onclick=async()=>{await chain;if(!error){try{await reviewStore.expor
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'DsLMF_L1_review_v1',dataset_sha256:data.rev,categories:cats,reviews:[{uid:cur.row.uid,id:cur.row.id,scene:cur.row.scene,width:cur.row.width,height:cur.row.height,split:cur.row.split,helmet_without_person_ref:cur.row.helmet_without_person_ref,n:cur.n+1,updated:new Date().toISOString(),data:cur.d}]})]));a.download=cur.row.uid+'_unsaved.json';a.click()
 }};
 window.onkeydown=e=>{
- if($('work').hidden||$('work').inert||$('manual').open||$('teamPanel').open)return;
+ if($('crossDialog').open||$('work').hidden||$('work').inert||$('manual').open||$('teamPanel').open)return;
  if(['INPUT','TEXTAREA','SELECT'].includes(e.target.tagName)&&!(e.code==='Space'&&e.target.type==='checkbox'))return;
  if(e.key==='Escape'){if(drag?.kind==='box')drag=null;else if(drag)stop();setTool('view');return}
  if(drag)return;
  if(!e.repeat&&!e.ctrlKey&&!e.metaKey&&selected>=0&&['1','2','3'].includes(e.key)){
-  $('cards').querySelector('.selected [data-v="'+['accept','revise','reject'][+e.key-1]+'"]')?.click();
+  $('cards').querySelector('.selected:not([hidden]) [data-v="'+['accept','revise','reject'][+e.key-1]+'"]')?.click();
   return
  }
  if(e.code==='Space'){e.preventDefault();hold=true;paint()}
@@ -342,6 +348,7 @@ async function init(){
  if(['helmet-missing','helmet-found'].includes(q)){
   $('split').value='';$('cat').value='1';$('source').value=q==='helmet-missing'?'absent':'discovery';$('helm').checked=true;
  }
+ $('crossFilter').onchange=filter;
  notify('本机自动保存');stats();filter()
 }
 
@@ -382,3 +389,309 @@ $('access').onchange=e=>{let f=e.target.files[0];e.target.value='';enter(f)};
 $('gate').ondragover=e=>{e.preventDefault();$('choose').classList.add('drag')};
 $('gate').ondragleave=()=>$('choose').classList.remove('drag');
 $('gate').ondrop=e=>{e.preventDefault();$('choose').classList.remove('drag');enter(e.dataTransfer.files[0])};
+
+/* Optional, split-scoped review suggestions. Never write suggestions into the
+   shared record until the operator explicitly accepts eligible instances. */
+const assist=(()=>{
+ const byUid=new Map(),status=new Map();
+ let fetchSplit,locator=-1;
+ const own=(o,key)=>Object.prototype.hasOwnProperty.call(o||{},key);
+ const assert=ok=>{if(!ok)throw Error('复核数据不匹配')};
+ const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+ const final=v=>v==='accept'||v==='reject';
+ function validate(split,p){
+   assert(p?.version==='cross1'&&p.rev===data.rev&&object(p.images));
+   const rows=data.images.filter(r=>r.split===split),items=new Map();
+   assert(Object.keys(p.images).length===rows.length);
+   for(const r of rows){
+     const a=p.images[r.uid];
+     assert(own(p.images,r.uid)&&object(a)&&Array.isArray(a.ok)&&Array.isArray(a.look)&&Array.isArray(a.miss));
+     const ids=new Set(r.items.map(v=>v[3]));
+     const all=a.ok.concat(a.look);
+     assert(new Set(all).size===all.length&&all.every(id=>Number.isSafeInteger(id)&&ids.has(id)));
+     const why=a.why??{};
+     assert(object(why)&&Object.entries(why).every(([id,t])=>ids.has(Number(id))&&typeof t==='string'));
+     const cuts=a.cuts||[];
+     assert(Array.isArray(cuts)&&(!cuts.length||cuts.length===a.miss.length));
+     const miss=a.miss.map((m,i)=>{
+       assert(Array.isArray(m)&&m.length===6&&m.every(Number.isFinite));
+       const [k,x,y,w,h,score]=m;
+       assert(Number.isInteger(k)&&own(cats,k)&&x>=0&&y>=0&&w>0&&h>0&&x+w<=r.width+1&&y+h<=r.height+1&&score>=0&&score<=1);
+       const cut=cuts[i];
+       if(cut!=null)assert(typeof cut==='string'&&cut.length>=2&&cut.length<=360000&&/^[0-o]+$/.test(cut));
+       return {k,box:[x,y,w,h],score,cut};
+     });
+     items.set(r.uid,{ok:new Set(a.ok),look:new Set(a.look),why,miss});
+   }
+   return items;
+ }
+ async function load(s){
+   status.set(s,'loading');statusLine();
+   try{
+     const verified=validate(s,await fetchSplit(s));
+     for(const [uid,v] of verified)byUid.set(uid,v);
+     status.set(s,'ready');
+   }catch{status.set(s,'failed')}
+   statusLine();
+   if(sel.length)tiles();
+   if(cur?.row.split===s){if(chk('crossOnly')&&!drag&&manual<0)initial();panel()}
+ }
+ function statusLine(){
+   const busy=[...status.values()].includes('loading');
+   const failed=[...status].filter(([,a])=>a==='failed').map(([s])=>s==='train'?'训练集':'测试集');
+   $('crossFilter').disabled=busy||!!failed.length&&!byUid.size;
+   $('crossStatus').hidden=!failed.length&&!busy;
+   $('crossStatus').querySelector('span').textContent=failed.length?failed.join('、')+'缺少复核建议，仍可人工审核。':'正在读取模型建议…';
+   $('crossRetry').hidden=!failed.length;
+ }
+ function start(scopes,loader){
+   fetchSplit=loader;
+   for(const split of scopes)void load(split);
+ }
+ $('crossRetry').onclick=()=>{for(const [s,state] of status)if(state==='failed')void load(s)};
+ function ready(x,d,id,k){
+   return !!x?.ok.has(id)&&!own(d?.actions,id)&&!own(d?.models,id)&&!own(d?.edits,id)&&!own(d?.checks,k);
+ }
+ function pending(x,d,id,k){
+   return !final(d?.actions?.[id])&&!ready(x,d,id,k);
+ }
+ function include(row,c,d){
+   const mode=val('crossFilter');
+   if(!mode)return true;
+   const x=byUid.get(row.uid);
+   const match=k=>!c||k===c;
+   const unresolved=k=>match(k)&&!['complete','none'].includes(d?.checks?.[k]);
+   const missing=x?.miss.some(({k})=>unresolved(k))||row.hints?.some(h=>unresolved(h.category_id))||Object.keys(d?.checks||{}).some(k=>match(+k)&&d.checks[k]==='missing');
+   if(mode==='fast')return !!x&&!!row.items.length&&!row.hints?.length&&!x.miss.length&&!d&&row.items.some(([k])=>match(k))&&row.items.every(([k,,,id])=>x.ok.has(id));
+   if(mode==='miss')return !!missing;
+   if(mode==='human'&&(missing||d?.boxes?.some(b=>match(b.category_id)&&!b.accepted)))return true;
+   return row.items.some(([k,,,id])=>match(k)&&(mode==='ok'?ready(x,d,id,k):
+       pending(x,d,id,k)&&(mode==='human'||x?.look.has(id))));
+ }
+ function tile(r){
+   const x=byUid.get(r.uid);if(!x)return '';
+   return ' · '+x.ok.size+' 机器建议'+(x.miss.length?' · '+x.miss.length+' 疑漏':'');
+ }
+ function clear(){
+   locator=-1;
+   closeReview();
+   $('crossReview').disabled=true;
+   $('crossBar').hidden=true;$('crossEmpty').hidden=true;$('crossUse').disabled=true;
+ }
+ function badge(a,d){
+   const x=byUid.get(cur.row.uid);if(!x)return '';
+   const id=a.id,edited=own(d.edits,id)||own(d.models,id);
+   const ok=x.ok.has(id),look=x.look.has(id);
+   const label=ok?'机器建议通过':look?'重点复核':'需人工判定';
+   const status=d.actions[id]?'已判 · '+text[d.actions[id]]:edited?'已调整':ok&&!ready(x,d,id,a.category_id)?'已查漏':'未判';
+   const why=x.why[id];
+   return '<div class="crossBadge '+(ok?'agreed':look?'risk':'')+'"><span>'+(edited?'原候选 · ':'')+label+'</span><span>'+status+'</span></div>'+
+     (why?'<small class="crossWhy" title="'+esc(why)+'">'+esc(why)+'</small>':'');
+ }
+ function eligible(){
+   if(!cur)return [];
+   const x=byUid.get(cur.row.uid);
+   return cur.items.filter(a=>ready(x,cur.d,a.id,a.category_id));
+ }
+ function initial(){
+   if(!cur||!chk('crossOnly'))return;
+   const x=byUid.get(cur.row.uid),d=cur.d;
+   const idx=cur.items.findIndex(a=>pending(x,d,a.id,a.category_id));
+   if(idx>=0)selected=idx;
+ }
+ function render(){
+   const {row,d,items}=cur,x=byUid.get(row.uid);
+   const can=eligible().length;
+   let manualCount=0;
+   for(const card of $('cards').querySelectorAll('[data-i]')){
+     const a=items[+card.dataset.i];
+     const p=pending(x,d,a.id,a.category_id);
+     if(p)manualCount++;
+     card.hidden=chk('crossOnly')&&!p;
+   }
+   const desc=x?'机器建议 '+x.ok.size+'/'+items.length+' · 待查 '+manualCount+(x.miss.length?' · 疑漏 '+x.miss.length:''):
+     status.get(row.split)==='loading'?'正在读取模型建议…':'暂无建议，请人工审核';
+   $('crossCounts').textContent=desc;
+   $('crossUse').disabled=!can||!!error;
+   $('crossUse').textContent='采纳本图 '+can+' 项';
+   $('crossUse').title='通过本图全部未处理的机器建议（含隐藏卡片），保留已有修改和查漏结论';
+   $('crossBar').hidden=false;
+   $('crossEmpty').hidden=!chk('crossOnly')||!!manualCount||!items.length;
+   reviewState();
+ }
+ $('crossOnly').onchange=()=>{
+   if(!cur)return;
+   $('crossOnly').blur();
+   const x=byUid.get(cur.row.uid);
+   const first=cur.items.findIndex(a=>pending(x,cur.d,a.id,a.category_id));
+   if(chk('crossOnly')&&manual<0&&!drag)choose(first);else panel();
+   $('cards').scrollTop=0;
+ };
+ function afterVote(i){
+   if(!chk('crossOnly'))return i;
+   const x=byUid.get(cur.row.uid),items=cur.items;
+   for(let j=0;j<items.length;j++){
+     const next=(i+j)%items.length,a=items[next];
+     if(pending(x,cur.d,a.id,a.category_id))return next;
+   }
+   return -1;
+ }
+ $('crossUse').onclick=()=>{
+   if(!cur||drag||error||$('work').inert||$('teamPanel').open||$('crossDialog').open||$('manual').open)return;
+   if(reviewStore.info(cur.row.uid)?.sync.conflict){alert('这张图有同步冲突，请先核对版本。');return}
+   const candidates=eligible();
+   if(!candidates.length)return;
+   for(const a of candidates)cur.d.actions[a.id]='accept';
+   save();panel();
+ };
+ // The full-frame shortcut can only fill blank fields after a separate,
+ // explicit review of all six classes. It never infers absent classes silently.
+ let preview=null;
+ const dialog=$('crossDialog'),reviewButton=$('crossReview'),commitButton=$('crossCommit');
+ function offer(){
+   if(!cur||!cur.items.length)return {block:'没有实例，请逐类查漏'};
+   const {row,items,d}=cur,x=byUid.get(row.uid);
+   if(!x||status.get(row.split)!=='ready')return {block:'尚未取得本分区的复核建议'};
+   if(error||drag||seq!==done||$('work').inert)return {block:'请先结束当前编辑并完成本机保存'};
+   if(reviewStore.info(row.uid)?.sync.conflict)return {block:'请先处理本图同步冲突'};
+   if(d.boxes.some(b=>!b.accepted||!b.segmentation))return {block:'存在未通过的补框'};
+   if(Object.values(d.checks).includes('missing'))return {block:'仍有类别标记为漏标'};
+   if(row.hints?.length||x.miss.length)return {block:'本图有定位提示，请人工逐类查漏'};
+   const classes=Object.keys(cats);
+   if(classes.length!==6||classes.some(k=>!['1','2','3','4','5','6'].includes(k)))return {block:'类别不完整'};
+   const adopt=[],fill={},lines=[];
+   let total=0;
+   for(const a of items){
+     if(final(d.actions[a.id]))continue;
+     if(!ready(x,d,a.id,a.category_id))return {block:'请先处理待判或需修订的候选'};
+     adopt.push(a.id);
+   }
+   const pick=new Set(adopt);
+   for(const k of classes){
+     const group=items.filter(a=>a.category_id==k);
+     const proposed=group.filter(a=>pick.has(a.id)).length;
+     const count=group.filter(a=>d.actions[a.id]==='accept').length+
+       d.boxes.filter(b=>b.category_id==k).length+proposed;
+     const conclusion=count?'complete':'none',fixed=own(d.checks,k);
+     if(fixed&&d.checks[k]!==conclusion)return {block:'已有查漏结论与当前判定不符，请逐项核对'};
+     if(!fixed)fill[k]=conclusion;
+     lines.push({k,count,proposed,conclusion,fixed});
+     total+=count;
+   }
+   if(!total)return {block:'没有通过的实例，请逐类查漏'};
+   if(!Object.keys(fill).length&&!adopt.length)return {block:'本图已审完'};
+   return {adopt,fill,lines,total};
+ }
+ function unchanged(plan){
+   return preview&&!plan.block&&preview.item===cur&&preview.uid===cur.row.uid&&preview.n===cur.n&&
+     preview.token===token&&preview.seq===seq&&preview.d===JSON.stringify(cur.d)&&preview.plan===JSON.stringify(plan);
+ }
+ function reviewState(){
+   const plan=offer();
+   reviewButton.disabled=!!plan.block;
+   for(const button of $('hints').querySelectorAll('[data-cross-add]')){
+     const h=cur&&byUid.get(cur.row.uid)?.miss[+button.dataset.crossAdd];
+     button.disabled=!h||!allowDraft(h.k,h.box);
+   }
+   reviewButton.title=plan.block||'先预览六类的查漏结论，核实无误后再保存';
+   if(dialog.open&&!unchanged(plan)){
+     commitButton.disabled=true;$('crossStale').hidden=false;
+   }
+ }
+ function closeReview(){
+   preview=null;
+   if(dialog.open)dialog.close();
+ }
+ reviewButton.onclick=()=>{
+   const plan=offer();
+   if(plan.block||dialog.open||$('manual').open||$('teamPanel').open)return reviewState();
+   preview={item:cur,uid:cur.row.uid,n:cur.n,token,seq,d:JSON.stringify(cur.d),plan:JSON.stringify(plan)};
+   $('crossTitle').textContent='核对全图　'+cur.row.uid;
+   $('crossProposed').textContent='将通过 '+plan.total+' 个实例，含本次采纳的 '+plan.adopt.length+' 项建议。通过数包含已确认的手绘补框。';
+   $('crossRows').innerHTML=plan.lines.map(r=>'<tr><th>'+esc(cats[r.k])+'</th><td>'+r.count+'</td><td>'+r.proposed+'</td><td class="'+(r.fixed?'fixed':'')+'">'+(r.fixed?'保留 · ':'')+text[r.conclusion]+'</td></tr>').join('');
+   const raw=$('crossRaw');
+   raw.width=Math.min(840,cur.row.width);raw.height=Math.round(raw.width*cur.row.height/cur.row.width);
+   raw.getContext('2d').drawImage(cur.img,0,0,raw.width,raw.height);
+   commitButton.disabled=false;$('crossStale').hidden=true;
+   dialog.showModal();$('crossCancel').focus();
+ };
+ $('crossCancel').onclick=closeReview;
+ dialog.oncancel=()=>{preview=null};
+ dialog.onkeydown=e=>{
+   if(e.target===commitButton&&(e.key==='Enter'||e.code==='Space'))e.preventDefault();
+   e.stopPropagation();
+ };
+ commitButton.onclick=e=>{
+   // A physical click/tap is required. Enter, Space, synthesized keyboard
+   // clicks and dispatches from the existing key bindings cannot commit.
+   if(!dialog.open||!e.isTrusted||e.detail<1||commitButton.disabled)return;
+   const plan=offer();
+   if(!unchanged(plan)){commitButton.disabled=true;$('crossStale').hidden=false;return}
+   commitButton.disabled=true;
+   for(const id of plan.adopt)cur.d.actions[id]='accept';
+   Object.assign(cur.d.checks,plan.fill);
+   closeReview();save();panel();
+ };
+ const observer=new MutationObserver(reviewState);
+ for(const id of ['state','sync'])observer.observe($(id),{childList:true,characterData:true,subtree:true});
+ observer.observe($('work'),{attributes:true,attributeFilter:['inert']});
+ for(const event of ['pointerdown','pointerup','pointercancel'])cv.addEventListener(event,reviewState);
+ document.addEventListener('keyup',e=>{if(e.key==='Escape')reviewState()});
+ function hints(){
+   const x=byUid.get(cur.row.uid);if(!x)return;
+   const nodes=x.miss.map(({k,score,cut,box},i)=>{
+     const b=document.createElement('button');b.dataset.crossHint=i;
+     b.textContent='疑似漏标 '+(i+1)+' · '+cats[k];
+     b.title='点击定位，不会添加标注。模型分数 '+score.toFixed(2);
+     b.classList.toggle('active',locator===i);
+     if(!cut)return b;
+     const group=document.createElement('div');group.className='batch';
+     const use=document.createElement('button');use.type='button';use.dataset.crossAdd=i;
+     const existing=cur.d.boxes.some(e=>e.category_id===k&&e.bbox.join()===box.join());
+     use.textContent=existing?'已转补标':'载入轮廓';
+     use.title='将机器轮廓载入待核对补框，仍需人工通过。已有查漏、修改或冲突时请手动处理。';
+     use.disabled=existing||!allowDraft(k,box);
+     group.append(b,use);
+     return group;
+   });
+   $('hints').prepend(...nodes);
+ }
+ function allowDraft(k,box){
+   if(!cur||error||drag||$('work').inert||$('teamPanel').open||$('crossDialog').open||
+      reviewStore.info(cur.row.uid)?.sync.conflict||own(cur.d.checks,k))return false;
+   const [x,y,w,h]=box;
+   return !cur.d.boxes.some(b=>{
+     const [l,t,u,v]=b.bbox;
+     return b.category_id===k&&Math.max(0,Math.min(x+w,l+u)-Math.max(x,l))*Math.max(0,Math.min(y+h,t+v)-Math.max(y,t))>.36*Math.min(w*h,u*v);
+   });
+ }
+ function add(i){
+   const h=cur&&byUid.get(cur.row.uid)?.miss[i];
+   if(!h?.cut||!allowDraft(h.k,h.box))return;
+   const {width,height}=cur.row;
+   const r={category_id:h.k,bbox:[...h.box],accepted:false,segmentation:{size:[height,width],counts:h.cut}};
+   let map;
+   try{map=manualMap(r,cur.row)}catch{alert('轮廓读取失败，请手动补标。');return}
+   locator=-1;
+   $('bbox').checked=true;$('solo').checked=false;
+   cur.d.boxes.push(r);cur.manuals.push(map);cur.d.checks[h.k]='missing';
+   save();selectManual(cur.d.boxes.length-1);focusBox(r.bbox);
+   $('extra').scrollTop=$('extra').scrollHeight;
+ }
+ function focus(i){
+   const hint=cur&&byUid.get(cur.row.uid)?.miss[i];if(!hint||drag)return;
+   locator=locator===i?-1:i;
+   if(locator>=0){
+     $('bbox').checked=true;$('solo').checked=false;setTool('view');focusBox(hint.box);
+   }else fit();
+   panel();
+ }
+ function outline(g){
+   if(locator<0||!chk('bbox')||chk('solo'))return;
+   const hint=byUid.get(cur.row.uid)?.miss[locator];if(!hint)return;
+   const [x,y,w,h]=hint.box;
+   g.save();g.setLineDash([7/zoom,4/zoom]);g.strokeStyle='#081f36';g.lineWidth=4/zoom;
+   g.strokeRect(x,y,w,h);g.strokeStyle='#49dafa';g.lineWidth=2/zoom;g.strokeRect(x,y,w,h);g.restore();
+ }
+ return {start,include,tile,clear,badge,initial,render,hints,focus,add,outline,afterVote};
+})();

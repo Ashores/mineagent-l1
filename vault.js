@@ -12,15 +12,15 @@ const online=(()=>{
    const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
    return await new Response(stream).json()
  };
- async function readEnc(path,key) {
+ async function readEnc(path,key,optional=false) {
    let b;
    for(let j=0;j<3;j++){
      try {
-       let r=await fetch(path,{credentials:'omit',referrerPolicy:'no-referrer',cache:j?'reload':'default',signal:AbortSignal.timeout(25000)});
+       let r=await fetch(optional?path+'?v=cross2':path,{credentials:'omit',referrerPolicy:'no-referrer',cache:j?'reload':'default',signal:AbortSignal.timeout(optional?10000:25000)});
        if(!r.ok)throw Error(r.status);
        b=new Uint8Array(await r.arrayBuffer());break
      } catch(e) {
-       if(j===2)throw Error('下载失败，请检查网络后重试。');
+       if(optional||j===2)throw Error('下载失败，请检查网络后重试。');
        await new Promise(r=>setTimeout(r,600*(j+1)));
      }
    }
@@ -68,6 +68,11 @@ const online=(()=>{
    try{await init()}catch(e){release();throw e}
    $('gate').hidden=true;$('work').hidden=false;resize();
    teamSync.start();
+   // Sidecars are optional and use only keys already unlocked for this browser.
+   assist.start(scopes,async split=>{
+     const path='vault/review_'+split+'.bin';
+     return readGz(await readEnc(path,keys[split],true));
+   });
  }
  async function loadRow(row) {
    let b=await readEnc(row.rel,keys[row.split]);

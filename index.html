@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self' http://*:18764; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'"><title>MineAgent · L1 v2 精修审核</title><link rel="stylesheet" href="ui.css?v=team2"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self' http://*:18764; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'"><title>MineAgent · L1 v2 精修审核</title><link rel="stylesheet" href="ui.css?v=cross2"></head>
 <body><section id="gate">
  <div class="landing">
   <div class="mast"><span class="brand">M</span><strong>MineAgent</strong><span class="mastSep"></span><span>综采工作面视觉评测</span><span class="grow"></span><span class="pill">L1　/　V2</span></div>
@@ -44,7 +44,20 @@
   <div class="gatefoot"><span>训练集 4,256 张　 ·　 测试集 2,128 张</span><span>建议使用桌面版 Chrome 或 Edge</span></div>
  </div>
 </section>
-<dialog id="manual"><h2>在线审核说明</h2><p>按图号、场景或候选来源筛选。选择分工人数与组号后，可复制分工链接。分组按图号取余，同一批请使用相同人数。链接不含访问文件，分组仅用于分工。</p>
+<dialog id="crossDialog" aria-labelledby="crossTitle" aria-describedby="crossWarning">
+<h2 id="crossTitle"></h2>
+<div class="crossPreview">
+<div><canvas id="crossRaw" aria-label="原图缩略图"></canvas><small id="crossProposed"></small></div>
+<table><thead><tr><th>类别</th><th>通过数</th><th>其中采纳</th><th>查漏结论</th></tr></thead><tbody id="crossRows"></tbody></table></div>
+<p id="crossWarning">请先逐类核对整幅原图。机器不能确认“无目标”。确认后会通过上表中的建议并补齐空白查漏项，已有判定与修改全部保留。若有疑问，请返回逐项检查。</p>
+<div id="crossStale" role="alert" hidden>审核状态已变化。请关闭后重新核对。</div>
+<div class="crossDecide"><button id="crossCancel" type="button" autofocus>取消并返回</button>
+<button id="crossCommit" type="button">我已核对六类，确认保存</button></div>
+</dialog>
+<dialog id="manual"><h2>在线审核说明</h2>
+<p><b>模型复核</b>　建议仅针对默认掩码。点击「采纳本图」会一次通过本图所有未处理的建议，包括当前筛选隐藏的候选。已判定、已修边、已选模型、已设置查漏结论的类别内对应记录均保留。可逐个点击「通过」撤回。查漏仍由人确认。</p>
+<p><b>核对全图</b>　确认原图中六类目标都已经查清后，点击此按钮预览拟通过数和查漏结论。只有在弹窗中再点击确认才会保存。存在待修订、待判、未通过的补框或疑似漏标时，请逐项处理。按钮不可用时，悬停可查看原因。</p>
+<p>「可直接核对全图」只列出未开始、候选全部获建议且没有待查框的图片。左侧「需人工判定」筛选含未通过交叉复核的待判实例、未通过的补框或疑似漏标待查的图片。右侧「仅人工待查」仅过滤候选卡片。点击图下「疑似漏标」定位蓝色虚线框，确认有漏标后可点「载入轮廓」创建待核对的补框，修边后单独通过。该类已有查漏结论或附近有补框时按钮禁用。机器建议缺失时仍可正常审核，IoU 只表示模型间一致性。</p><p>按图号、场景或候选来源筛选。选择分工人数与组号后，可复制分工链接。分组按图号取余，同一批请使用相同人数。链接不含访问文件，分组仅用于分工。</p>
 <p>空格查看原图，滚轮缩放，左右方向键换图。点候选切换模型，使用画笔或橡皮修边。需要补标时先画框，再手绘并通过掩码。逐类选择查漏结论，六类均确认才计入已审完。</p>
 <p>修改会先加密保存在本机，再自动同步到服务器。顶部显示“已同步”后即可换设备。离线期间切勿清除站点数据，请在原浏览器解锁并联网补传。请勿使用隐私窗口。</p>
 <p>多人修改同图产生冲突时，点击顶部同步状态比较版本并处理。标注人使用自填姓名或代号，分组仅供分工，访问范围由访问文件决定。请只使用一个标签页编辑。导出的备份包含明文审核记录。</p>
@@ -61,6 +74,14 @@
 <select id="cat"><option value="">全部类别</option></select>
 <select id="source"><option value="">全部候选来源</option><option value="added">二轮新增</option><option value="edited">二轮修边</option><option value="merged">二轮合并</option><option value="hat">有帽无人候选</option><option value="reference">原框分割</option><option value="discovery">全图补检</option><option value="absent">没有候选</option><option value="hint">待排查框</option><option value="high">优先复核</option></select>
 <select id="status"><option value="">全部进度</option><option value="todo">未审完</option><option value="missing">有漏标</option><option value="revise">需修订</option><option value="done">已审完</option></select>
+<select id="crossFilter" aria-label="按模型复核结果筛选图片" disabled>
+<option value="">模型复核 · 全部图片</option>
+<option value="fast">可直接核对全图（未开始）</option>
+<option value="human">需人工判定的图片</option>
+<option value="look">含重点待查实例</option>
+<option value="miss">有疑似漏标待查</option>
+<option value="ok">有可采纳建议</option></select>
+<div id="crossStatus" role="status" hidden><span></span><button id="crossRetry" hidden>重试</button></div>
 </div>
 <label class="special"><input id="helm" type="checkbox">原有安全帽框但缺人员及行为框</label><div class="caption" id="scope">选择类别后按该类筛选</div>
 <div id="list"></div><div class="page"><button id="back">‹</button><small id="pages"></small><button id="more">›</button></div>
@@ -88,11 +109,17 @@
 <div class="caption">缺标签不代表无目标，请检查整幅原图。</div>
 <div id="checks"></div>
 <div class="title">候选实例 <small id="ic"></small></div>
-<div class="caption">IoU 仅表示模型间一致性。点击实例定位。</div>
+<div id="crossBar" hidden>
+  <div class="line"><div id="crossCounts"></div>
+  <label title="隐藏已通过、已驳回及可批量采纳的实例。需要逐类检查整图。"><input id="crossOnly" type="checkbox">仅人工待查</label></div>
+  <div class="line"><button id="crossUse" type="button" disabled>采纳本图建议</button>
+  <button id="crossReview" type="button" aria-haspopup="dialog" disabled>核对全图</button></div>
+</div>
+<div id="crossEmpty" class="caption" hidden>暂无待判实例，仍需逐类查漏。</div>
 <div id="cards"></div>
 </aside>
-</main></div><script src="storage.js?v=team2"></script><script src="vault.js?v=team2"></script><script src="app.js?v=team2"></script><dialog id="teamPanel"><h2>团队同步</h2><p id="syncInfo"></p><p id="syncHint"></p>
+</main></div><script src="storage.js?v=cross2"></script><script src="vault.js?v=cross2"></script><script src="app.js?v=cross2"></script><dialog id="teamPanel"><h2>团队同步</h2><p id="syncInfo"></p><p id="syncHint"></p>
 <div id="conflictList"></div>
 <div id="compareBox" hidden><h3 id="conflictId"></h3><b>本机版本</b><p id="localText"></p><b>服务器版本</b><p id="remoteText"></p>
 <div id="diff"></div><button id="localCopy">先备份本机记录</button><button id="takeServer">采用服务器版本</button><button id="keepMine">保留本机并上传</button></div>
-<button class="light" id="retrySync">立即同步</button> <button id="closeTeam">关闭</button></dialog><script src="sync.js?v=team2"></script></body></html>
+<button class="light" id="retrySync">立即同步</button> <button id="closeTeam">关闭</button></dialog><script src="sync.js?v=cross2"></script></body></html>
