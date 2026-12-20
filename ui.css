@@ -182,3 +182,7 @@ header{gap:10px}header>*{white-space:nowrap}
  #crossBar .line+.line{margin-top:4px}
  #crossAutoLine{padding:2px 0}
 }
+
+#crossPairDecision{margin-top:10px;flex-wrap:wrap;justify-content:center}#crossPairDecision button{flex:1 1 240px;white-space:normal;min-height:39px;color:#075c52;background:#eff9f7;border-color:#98c9bf}#crossPairDecision button:hover{background:#d8f4ed}
+#crossBar .line{flex-wrap:wrap}
+#crossRefresh,#crossAll{padding:5px 3px;font-size:12px;color:#08655a}

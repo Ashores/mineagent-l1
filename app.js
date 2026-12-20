@@ -23,28 +23,31 @@ function reviewed(row,c=0){
 }
 function stats(){
  let count=0;for(const row of data.images)if(reviewed(row))count++;
- $('progress').textContent='全库已审完 '+count.toLocaleString()+' / '+data.images.length.toLocaleString();
+ $('progress').textContent='人工已审完 '+count.toLocaleString()+' / '+data.images.length.toLocaleString();
 }
 function save(){
  if(!cur||error)return;
  const item=cur,uid=item.row.uid,id=++seq,serialized=JSON.stringify(item.d);
- data.reviews[uid]={data:{checks:item.d.checks,actions:item.d.actions,boxes:item.d.boxes,edits:item.d.edits,models:item.d.models}};notify('正在保存…');
+ data.reviews[uid]={data:{checks:item.d.checks,actions:item.d.actions,boxes:item.d.boxes,edits:item.d.edits,models:item.d.models}};notify('正在保存…');teamSync.state();
  chain=chain.then(async()=>{
    if(error)return;
    try{
       const r=await reviewStore.save(uid,{rev:data.rev,n:item.n,data:JSON.parse(serialized)});
       item.n=r.n;done=id;
-      if(id===seq){notify('已存本机');stats();tiles();teamSync.changed()}
-   }catch(e){error=e.message;notify('保存失败',true);$('export').textContent='导出当前图';$('savedOnly').hidden=false;alert(error+' 请选择“导出当前图”保留本次修改，刷新后导入单图备份。如有冲突，请先核对其他窗口的编辑。')}
+      if(id===seq){notify('已存本机');stats();assist.queueCount(item);tiles();teamSync.changed()}
+   }catch(e){error=e.message;notify('保存失败',true);teamSync.state();$('export').textContent='导出当前图';$('savedOnly').hidden=false;alert(error+' 请选择“导出当前图”保留本次修改，刷新后导入单图备份。如有冲突，请先核对其他窗口的编辑。')}
  });
 }
 window.onbeforeunload=e=>{if(seq!==done||drag||teamSync.unsent()){e.preventDefault();e.returnValue=''}};
-function filter(){
+function filter(preserve=false){
+ // While the sidecar is loading never present a provisional unfiltered item as the first task.
+ if(val('crossFilter')&&assist.loading())return;
+ const keep=preserve===true&&cur?cur.row:null;
  const c=+val('cat'),q=val('query').trim().toUpperCase(),s=val('source'),f=val('status');
  sel=data.images.filter(r=>{
   if(chk('helm')&&!r.helmet_without_person_ref)return false;
   if(val('split')&&val('split')!==r.split)return false;
-  if(q&&!(''+r.uid+' '+r.scene).toUpperCase().includes(q))return false;
+  if(q&&(assist.direct(q)?r.uid.toUpperCase()!==q:!(''+r.uid+' '+r.scene).toUpperCase().includes(q)))return false;
   const a=c?r.items.filter(a=>a[0]===c):r.items,d=data.reviews[r.uid]?.data;
   if(val('assign')!=='all'&&Number(r.id)%Number(val('team'))!==Number(val('assign')))return false;
   if(!assist.include(r,c,d))return false;
@@ -58,11 +61,25 @@ function filter(){
   if(['reference','discovery'].includes(s)&&!a.some(o=>o[1]===s))return false;
   if(c&&!s&&!f&&!val('crossFilter')&&!a.length)return false;
   if(f==='todo'&&reviewed(r,c)||f==='done'&&!reviewed(r,c))return false;
+  if(f==='conflict'&&!reviewStore.info(r.uid)?.sync.conflict)return false;
   if(f==='missing'&&!(c?d?.checks[c]==='missing':Object.values(d?.checks||{}).includes('missing')))return false;
   if(f==='revise'&&!a.some(o=>d?.actions[o[3]]==='revise'))return false;
   return true;
  });
- $('scope').textContent=c&&(!s&&f)?'查漏筛选包含无候选的图片':'筛选结果固定，修改筛选条件后刷新';
+ $('scope').textContent=c&&(!s&&f)?'查漏筛选包含无候选的图片':'按 → 换图，刷新队列可移除已处理项';
+ assist.queueCount();
+ if(keep){
+   const pos=sel.indexOf(keep);
+   if(pos<0){
+     // Keep the current frame stable during an editing session.
+     const later=new Set(data.images.slice(data.images.indexOf(keep)+1));
+     const j=sel.findIndex(r=>later.has(r));
+     sel.splice(j<0?sel.length:j,0,keep);
+   }
+   idx=sel.indexOf(keep);page=Math.floor(idx/step);tiles();
+   $('prev').disabled=idx===0;$('next').disabled=idx>=sel.length-1;
+   return;
+ }
  page=0;openAt(0);
 }
 const step=30;
@@ -320,7 +337,14 @@ $('undo').onclick=()=>{if(historyMask.length)updateMask(historyMask.pop())};
 $('reset').onclick=()=>{historyMask=[];if(selected>=0)delete cur.d.models[cur.items[selected].id];updateMask(null)};
 $('plus').onclick=()=>scale(1.33);$('minus').onclick=()=>scale(.75);$('fit').onclick=fit;
 for(const id of ['mask','bbox','opacity','solo','size'])$(id).oninput=paint;
-$('prev').onclick=()=>{if(idx>0)openAt(idx-1)};$('next').onclick=()=>{if(idx<sel.length-1)openAt(idx+1)};
+$('prev').onclick=()=>{if(idx>0)openAt(idx-1)};
+$('next').onclick=()=>{
+ let i=idx+1;
+ if(['individual','pending','duplicate','helmet'].includes(val('crossFilter'))){
+   while(i<sel.length&&!assist.include(sel[i],+val('cat'),data.reviews[sel[i].uid]?.data))i++;
+ }
+ if(i<sel.length)openAt(i);else filter();
+};
 $('back').onclick=()=>openAt((page-1)*step);$('more').onclick=()=>openAt((page+1)*step);
 $('list').onclick=e=>{const b=e.target.closest('[data-index]');if(b)openAt(+b.dataset.index)};
 $('export').onclick=async()=>{await chain;if(!error){try{await reviewStore.exportFile();notify('已导出备份')}catch(e){alert(e.message)}}else if(cur){
@@ -349,17 +373,37 @@ async function init(){
  if(['test','train'].includes(qs.get('split'))&&!$('split').disabled)$('split').value=qs.get('split');
  if(/^(?:[2-9]|1[0-9]|20)$/.test(qs.get('team'))){$('team').value=qs.get('team');makeGroups();if(+qs.get('part')>=1&&+qs.get('part')<=+val('team'))$('assign').value=String(+qs.get('part')-1)}
 
- const q=new URLSearchParams(location.search).get('queue');
- if(['added','edited','merged','hat'].includes(q)){$('split').value='';$('source').value=q}
- const target=new URLSearchParams(location.search).get('uid');if(target&&data.images.some(r=>r.uid===target)){$('split').value=data.images.find(r=>r.uid===target).split;$('query').value=target}
- if(['helmet-missing','helmet-found'].includes(q)){
-  $('split').value='';$('cat').value='1';$('source').value=q==='helmet-missing'?'absent':'discovery';$('helm').checked=true;
+ const q=qs.get('queue'),target=qs.get('uid'),direct=data.images.find(r=>r.uid===target);
+ const allSplits=()=>{if(!$('split').disabled&&!qs.has('split'))$('split').value=''};
+ $('crossFilter').value='';
+ if(target){
+   // A UID explicitly addresses a single row regardless of other query parameters.
+   // An unavailable / out-of-scope UID must never silently open an unrelated row.
+   $('query').value=target;
+   if(direct)$('split').value=direct.split;
+   $('assign').value='all';
+ }else if(['added','edited','merged','hat'].includes(q)){
+   allSplits();$('source').value=q;
+ }else if(['helmet-missing','helmet-found'].includes(q)){
+   allSplits();$('cat').value='1';$('source').value=q==='helmet-missing'?'absent':'discovery';$('helm').checked=true;
+ }else{
+   allSplits();
+   if(['conflict','revise','missing','done','todo'].includes(q))$('status').value=q;
+   else if(q!=='all')$('crossFilter').value=q&&[...$('crossFilter').options].some(o=>o.value===q)?q:'individual';
  }
- if(!target&&['duplicate','helmet','excluded','fast','record'].includes(q)){
-  $('crossFilter').value=q;
-  if(!$('split').disabled&&!qs.has('split'))$('split').value='';
- }
- $('crossFilter').onchange=filter;
+ $('crossFilter').onchange=()=>{assist.resetRetry();$('crossOnly').checked=true;filter()};
+ $('status').onchange=()=>{
+   if(val('status')){assist.resetRetry();$('crossFilter').value=''}
+   filter();
+ };
+ $('crossRefresh').onclick=()=>filter();
+ $('crossAll').onclick=()=>{
+   assist.resetRetry();
+   for(const id of ['cat','source','query','status','crossFilter'])$(id).value='';
+   $('helm').checked=false;$('crossOnly').checked=false;$('assign').value='all';
+   if(!$('split').disabled)$('split').value='';
+   filter();
+ };
  notify('本机自动保存');stats();filter()
 }
 
@@ -375,7 +419,9 @@ function makeGroups(){
 makeGroups();$('team').onchange=()=>{makeGroups();filter()};$('assign').onchange=filter;
 $('share').onclick=async()=>{
  let u=new URL(location.href);u.search='';u.hash='';
+ u.searchParams.set('v','cross4');
  u.searchParams.set('split',val('split')||'all');
+ u.searchParams.set('queue',val('crossFilter')||val('status')||'all');
  if(val('assign')!=='all'){u.searchParams.set('team',val('team'));u.searchParams.set('part',1+Number(val('assign')))}
  try{await navigator.clipboard.writeText(u.href);notify('已复制分工链接')}catch{prompt('复制分工链接，另行提供访问文件',u.href)}
 };
@@ -407,21 +453,30 @@ const assist=(()=>{
  const byUid=new Map(),status=new Map();
  let fetchSplit,locator=-1,reveal=false,lastConflict=false,interacted=false;
  const entry=new URLSearchParams(location.search);
- let jumpKey=entry.get('instance'),fromQueue=entry.get('queue'),fallback=false;
+ let jumpKey=entry.get('instance'),retryQueue='';
+ const loading=()=>!status.size||[...status.values()].includes('loading');
+ const direct=q=>q===entry.get('uid')?.toUpperCase();
+ let touched=false;
+ for(const action of ['pointerdown','keydown','input'])
+   $('work').addEventListener(action,()=>{touched=true},{capture:true,once:true});
+ const preserveFrame=()=>!!cur&&(touched||!!seq||!!entry.get('uid'));
+ const resetRetry=()=>{retryQueue=''};
  function applyQueue(){
-   if(!fromQueue||[...status.values()].includes('loading'))return;
-   if(!['duplicate','helmet','excluded','fast','record'].includes(fromQueue))return;
-   if(val('crossFilter')!==fromQueue&&!(fallback&&!val('crossFilter'))){fromQueue=null;return}
-   if([...status.values()].includes('failed')){
-     if(!byUid.size&&!cur){$('crossFilter').value='';fallback=true;filter()}
-     else if(!cur&&!sel.length)filter();
-     return;
+   if(loading())return;
+   const failed=[...status.values()].includes('failed');
+   if(failed&&val('crossFilter')){
+     retryQueue=val('crossFilter');
+     $('crossFilter').value='';
+   }else if(!failed&&retryQueue&&!val('crossFilter')){
+     if(!cur||!interacted&&!drag&&manual<0&&tool==='view'&&!historyMask.length&&seq===done&&!error&&!document.querySelector('dialog[open]')){
+       $('crossFilter').value=retryQueue;
+     }
+     retryQueue='';
    }
-   // Recover a requested topic on retry without interrupting a brush, a draft or a dialog.
-   if(cur&&(error||drag||manual>=0||tool!=='view'||historyMask.length||seq!==done||document.querySelector('dialog[open]'))){
-     fromQueue=null;return;
+   if(val('crossFilter')||retryQueue){
+     if(cur&&(error||drag||manual>=0||tool!=='view'||historyMask.length||seq!==done||document.querySelector('dialog[open]')))return;
+     filter();
    }
-   $('crossFilter').value=fromQueue;fromQueue=null;filter();
  }
  const own=(o,key)=>Object.prototype.hasOwnProperty.call(o||{},key);
  const assert=ok=>{if(!ok)throw Error('复核数据不匹配')};
@@ -500,7 +555,7 @@ const assist=(()=>{
    };
  })();
  function validate(split,p){
-   assert(p?.version==='cross3'&&p.rev===data.rev&&object(p.images));
+   assert(p?.version==='cross4'&&p.rev===data.rev&&object(p.images));
    const rows=data.images.filter(r=>r.split===split),items=new Map();
    assert(Object.keys(p.images).length===rows.length);
    for(const r of rows){
@@ -509,6 +564,9 @@ const assist=(()=>{
      const ids=new Map(r.items.map(v=>[v[3],v[0]]));
      const all=a.ok.concat(a.look,a.yes,a.no);
      assert(new Set(all).size===all.length&&all.every(id=>Number.isSafeInteger(id)&&ids.has(id)));
+     const previous=a.previous===undefined?[]:a.previous;
+     assert(Array.isArray(previous)&&new Set(previous).size===previous.length&&
+       previous.every(id=>Number.isSafeInteger(id)&&ids.has(id)));
      const why=a.why??{};
      assert(object(why)&&Object.entries(why).every(([id,t])=>String(Number(id))===id&&ids.has(Number(id))&&typeof t==='string'));
      const cuts=a.cuts||[];
@@ -536,7 +594,7 @@ const assist=(()=>{
      for(const [key,ref] of Object.entries(a.keep)){
        const id=Number(key);
        assert(String(id)===key&&a.no.includes(id)&&Number.isSafeInteger(ref)&&
-         ids.has(ref)&&ids.get(ref)===ids.get(id)&&!a.no.includes(ref));
+         ids.has(ref)&&ids.get(ref)===ids.get(id)&&(a.yes.includes(ref)||a.ok.includes(ref)));
        keep.set(id,ref);
        if(!duplicates.has(ref))duplicates.set(ref,[]);
        duplicates.get(ref).push(id);
@@ -546,7 +604,7 @@ const assist=(()=>{
        if(reason.includes('重复'))assert(keep.has(id));
        for(const m of reason.matchAll(/与\s*#(\d+)\s*重复/g))assert(keep.get(id)===Number(m[1]));
      }
-     // Text references are read-only. They never alter keep or duplicates.
+     // Text links never create automatic decisions or modify keep or duplicates.
      const links=new Map();
      for(const [id,k] of ids){
        const refs=new Map();
@@ -563,7 +621,7 @@ const assist=(()=>{
        }
        if(refs.size)links.set(id,refs);
      }
-     items.set(r.uid,{ok:new Set(a.ok),look:new Set(a.look),yes:new Set(a.yes),no:new Set(a.no),why,miss,keep,duplicates,links,watch});
+     items.set(r.uid,{previous:new Set(previous),ok:new Set(a.ok),look:new Set(a.look),yes:new Set(a.yes),no:new Set(a.no),why,miss,keep,duplicates,links,watch});
    }
    return items;
  }
@@ -610,8 +668,11 @@ const assist=(()=>{
    // Check the direct dependency and the entire same-object star. Never follow a cycle.
    const center=x.keep.get(id)??id;
    return [center,...(x.duplicates.get(center)||[])].some(i=>x.watch.get(i)?.some(j=>{
-     const vote=d?.actions?.[j];
-     return edited(d,j)||vote==='revise'||sameChanged(x,d,j)||(x.no.has(j)?vote==='accept':vote==='reject');
+     const ref=x.keep.get(j)??j;
+     return [ref,...(x.duplicates.get(ref)||[])].some(t=>{
+       const vote=d?.actions?.[t];
+       return edited(d,t)||vote==='revise'||(x.no.has(t)?vote==='accept':vote==='reject');
+     });
    }));
  }
  function broken(x,d,id){return sameChanged(x,d,id)||linkedChange(x,d,id)}
@@ -653,11 +714,12 @@ const assist=(()=>{
    for(const [k,,,id] of row.items)counts[mode(x,d,id,k)]++;
    return counts;
  }
- const topics={duplicate:'仅重复待判',helmet:'仅帽误人待判',excluded:'仅原排除项',record:'仅回查历史通过项'};
+ const topics={pending:'仅上轮待判',duplicate:'仅重复待判',helmet:'仅帽误人待判',excluded:'仅原排除项',record:'仅回查历史通过项'};
  // Keep the original reason searchable even when source() deliberately
  // disables suggestions for a sync conflict. This never enables a vote.
  function topicMatch(query,x,d,id,k,locked){
    if(!x)return false;
+   if(query==='pending')return x.previous.has(id)&&mode(locked?null:x,d,id,k)==='human';
    if(query==='excluded')return x.no.has(id);
    if(query==='record')return (x.why[id]||'').includes('历史通过需回查')&&d?.actions?.[id]!=='reject';
    if(!locked&&mode(x,d,id,k)!=='human')return false;
@@ -682,9 +744,10 @@ const assist=(()=>{
    }
    const unresolved=k=>match(k)&&!['complete','none'].includes(d?.checks?.[k]);
    const missing=x?.miss.some(({k})=>unresolved(k))||row.hints?.some(h=>unresolved(h.category_id))||Object.keys(d?.checks||{}).some(k=>match(+k)&&d.checks[k]==='missing');
+   if(query==='individual')return row.items.some(([k,,,id])=>match(k)&&mode(x,d,id,k)==='human');
    if(query==='fast')return !!x&&!d&&!row.hints?.length&&!x.miss.length&&row.items.some(([k])=>match(k))&&
      !!(x.ok.size+x.yes.size)&&!summary(row,d).human;
-   if(query==='miss')return !!missing;
+   if(query==='miss')return !!missing||!!d?.boxes?.some(b=>match(b.category_id)&&!b.accepted);
    if(query==='human'){
      if(conflict(row))return true;
      if(missing||d?.boxes?.some(b=>match(b.category_id)&&!b.accepted))return true;
@@ -701,10 +764,25 @@ const assist=(()=>{
      return query===m;
    });
  }
+ function taskCount(row){
+   const query=val('crossFilter'),d=data.reviews[row.uid]?.data,c=+val('cat'),x=source(row);
+   const old=byUid.get(row.uid)?.previous;
+   return row.items.filter(([k,,,id])=>(!c||k===c)&&(query!=='pending'||old?.has(id))&&mode(x,d,id,k)==='human').length;
+ }
+ const remaining=new Map();
+ function queueCount(item){
+   if(!['individual','pending'].includes(val('crossFilter')))return;
+   if(!item){
+     remaining.clear();
+     for(const row of sel)remaining.set(row.uid,taskCount(row));
+   }else if(remaining.has(item.row.uid))remaining.set(item.row.uid,taskCount(item.row));
+   let n=0;for(const v of remaining.values())n+=v;
+   $('scope').textContent='待判 '+n.toLocaleString()+' 项 · 按 → 换图';
+ }
  function tile(r){
    const x=source(r);if(!x)return '';
    const n=summary(r,data.reviews[r.uid]?.data);
-   return ' · 待判 '+n.human+(n.yes?' · 预通过 '+n.yes:'')+(n.no?' · 排除 '+n.no:'')+(n.ok?' · 建议 '+n.ok:'')+(x.miss.length?' · 疑漏 '+x.miss.length:'');
+   return (val('crossFilter')==='pending'?' · 上轮待判 '+taskCount(r):' · 待判 '+n.human)+(n.yes?' · 预通过 '+n.yes:'')+(n.no?' · 排除 '+n.no:'')+(n.ok?' · 建议 '+n.ok:'')+(x.miss.length?' · 疑漏 '+x.miss.length:'');
  }
  function high(row){
    const x=source(row),d=data.reviews[row.uid]?.data;
@@ -722,7 +800,7 @@ const assist=(()=>{
    const x=byUid.get(cur.row.uid);if(!x)return '';
    const id=a.id,m=current(a),lost=broken(x,d,id);
    const label=x.why[id]?.includes('历史通过需回查')?'历史回查':x.no.has(id)?'机器排除':x.yes.has(id)?'机器预通过':x.ok.has(id)?'普通建议通过':x.look.has(id)?'重点复核':'需人工判定';
-   const desc=d.actions[id]?'已判 · '+text[d.actions[id]]:edited(d,id)?'已调整':m==='human'?'人工待查':m==='ok'?'待采纳':'预览 · 未保存';
+   const desc=d.actions[id]?'已判 · '+text[d.actions[id]]:edited(d,id)?'已调整':m==='human'?'人工待查':m==='ok'?'待采纳':'机器处理 · 免逐项确认';
    const why=x.why[id],inactive=['human','done'].includes(m)&&(x.no.has(id)||x.yes.has(id)||x.ok.has(id));
    return '<div class="crossBadge '+(m==='no'?'excluded':m==='yes'||m==='ok'?'agreed':m==='human'?'risk':'')+'"><span>'+(inactive?'原候选 · ':'')+label+'</span><span>'+desc+'</span></div>'+
      (lost&&m==='human'?'<small class="crossRisk">'+(linkedChange(x,d,id)?'关联人员或安全帽已改动，请核对当前轮廓。':x.no.has(id)?'保留项已更改，请复核此框。':'关联重复项已更改，请人工判定保留框。')+
@@ -738,6 +816,49 @@ const assist=(()=>{
  }
  // A separate canvas keeps the selection, tool, undo stack and draft intact.
  const pairDialog=$('crossCompare'),pairImage=$('crossPairImage');
+ const pairDecision=$('crossPairDecision');
+ let pairCheck=null;
+ function pairAllowed(item,a,b){
+   if(item!==cur||drag||manual>=0||tool!=='view'||historyMask.length||error||seq!==done||
+      $('work').inert||$('teamPanel').open||$('manual').open||$('crossDialog').open||stale())return false;
+   const x=source(item.row),d=item.d,k=a.category_id;
+   if(!x||a.id===b.id||k!==b.category_id||own(d.checks,k))return false;
+   for(const [u,v] of [[a,b],[b,a]]){
+     const id=u.id,refs=x.links.get(id);
+     if(!x.look.has(id)||current(u)!=='human'||own(d.actions,id)||edited(d,id)||
+        refs?.size!==1||refs.get(v.id)!=='疑似重复')return false;
+     // A third reference, even if malformed or out of scope, makes the pair ambiguous.
+     for(const m of (x.why[id]||'').matchAll(/与\s*#(\d+)\s*疑似重复/g))if(+m[1]!==v.id)return false;
+   }
+   for(const [id,refs] of x.links){
+     if(id!==a.id&&id!==b.id&&(refs.has(a.id)||refs.has(b.id)))return false;
+   }
+   return true;
+ }
+ function setupPair(item,a,b){
+   pairDecision.replaceChildren();pairDecision.hidden=true;pairCheck=null;
+   if(!pairAllowed(item,a,b))return;
+   const version=item.n,request=token,serial=seq,initial=JSON.stringify(item.d);
+   const valid=()=>pairDialog.open&&item.n===version&&request===token&&serial===seq&&
+     pairAllowed(item,a,b)&&JSON.stringify(item.d)===initial;
+   pairCheck=()=>{if(!valid())pairDecision.hidden=true};
+   for(const [keeper,removed] of [[a,b],[b,a]]){
+     const button=document.createElement('button');
+     button.type='button';button.dataset.keep=String(keeper.id);
+     button.textContent='保留 #'+keeper.id+'　排除 #'+removed.id;
+     button.onkeydown=e=>{if(e.key==='Enter'||e.code==='Space')e.preventDefault()};
+     button.onclick=e=>{
+       if(!e.isTrusted||e.detail<1||pairDecision.hidden||button.parentNode!==pairDecision)return;
+       if(!valid()){pairDecision.hidden=true;return}
+       pairDecision.hidden=true;pairCheck=null;pairDialog.close();
+       item.d.actions[keeper.id]='accept';item.d.actions[removed.id]='reject';
+       invalidate(keeper);invalidate(removed);
+       save();choose(first());fit();
+     };
+     pairDecision.append(button);
+   }
+   pairDecision.hidden=false;
+ }
  function compare(button){
    if(!cur||drag||pairDialog.open||$('crossDialog').open||$('work').inert||$('teamPanel').open||$('manual').open)return;
    const item=cur,a=item.items[+button.closest('[data-i]').dataset.i],ref=+button.dataset.pair;
@@ -769,16 +890,16 @@ const assist=(()=>{
      }
      controls.forEach((el,i)=>el.setAttribute('aria-pressed',String(i===side)));
      const decision=target&&(text[item.d.actions[target.id]]||'未判定');
-     $('crossPairState').textContent=(target?'#'+target.id+' · '+decision:'原图局部')+'　只读对照，不改变判定';
+     $('crossPairState').textContent=(target?'#'+target.id+' · '+decision:'原图局部')+(pairDecision.hidden?'　只读对照，不改变判定':'　切换视图不会保存。选择下方方案同时判定两项。');
    }
    for(const el of controls)el.onclick=()=>show(+el.dataset.side);
-   show(1);pairDialog.showModal();
+   setupPair(item,a,b);show(1);pairDialog.showModal();
  }
  $('crossPairClose').onclick=()=>pairDialog.close();
  pairDialog.onclose=()=>{
    if(pairDialog.open)return;
    for(const el of $('crossPairButtons').querySelectorAll('button'))el.onclick=null;
-   pairImage.width=0;
+   pairCheck=null;pairDecision.hidden=true;pairDecision.replaceChildren();pairImage.width=0;
  };
  function groupLabel(k,n){
    if(!n)return '无候选';
@@ -796,7 +917,7 @@ const assist=(()=>{
  function pickable(a){return !hidden(a)&&onList(a)}
  function revealSelected(i){
    if(i>=0)interacted=true;
-   if(jumpKey&&cur?.items[i]&&entry.get('uid')===cur.row.uid)jumpKey=String(cur.items[i].id);
+   if(jumpKey&&entry.get('uid')===cur?.row.uid)jumpKey=cur.items[i]?String(cur.items[i].id):null;
    if(cur?.items[i]&&hidden(cur.items[i])){
      reveal=true;$('crossOnly').checked=false;
    }
@@ -828,6 +949,8 @@ const assist=(()=>{
        $('bbox').checked=true;$('solo').checked=false;
        return true;
      }
+     selected=-1;
+     $('meta').textContent='本图没有指定的实例，请核对链接';
    }
    return false;
  }
@@ -845,11 +968,11 @@ const assist=(()=>{
      $('cards').append(card);
    }
    const locked=conflict(row);
-   $('crossCounts').textContent=locked?'有冲突 · 暂停预判':x?'人工待查 '+n.human+(x.miss.length?' · 疑漏 '+x.miss.length:''):
+   $('crossCounts').textContent=locked?'有冲突 · 暂停预判':val('crossFilter')==='pending'?'上轮待判 '+taskCount(row)+' · 本图共 '+n.human:x?'人工待查 '+n.human+(x.miss.length?' · 疑漏 '+x.miss.length:''):
      status.get(row.split)==='loading'?'加载中…':'人工审核 '+n.human;
    $('crossAutoLine').hidden=!x||locked||!(x.yes.size+x.no.size);
    $('crossAuto').textContent='预通过 '+n.yes+' · 排除 '+n.no;
-   $('crossAuto').title='当前未保存的预判。原始预通过 '+(x?.yes.size||0)+' 项，排除 '+(x?.no.size||0)+' 项。';
+   $('crossAuto').title='机器处理免逐项确认，未写入人工记录。原始预通过 '+(x?.yes.size||0)+' 项，排除 '+(x?.no.size||0)+' 项。';
    $('crossReveal').setAttribute('aria-pressed',String(reveal));
    $('crossReveal').textContent=reveal?(topic?'返回专项筛选':'返回人工待查'):'查看/纠正自动处理';
    $('crossUse').disabled=!n.ok||!!error;
@@ -966,6 +1089,7 @@ const assist=(()=>{
      preview.token===token&&preview.seq===seq&&preview.d===JSON.stringify(cur.d)&&preview.plan===JSON.stringify(plan);
  }
  function reviewState(){
+   if(pairCheck)pairCheck();
    if(cur&&lastConflict!==conflict(cur.row)){
      lastConflict=conflict(cur.row);
      if(!drag&&manual<0&&tool==='view'&&!historyMask.length){selected=first();setTool('view')}
@@ -975,7 +1099,7 @@ const assist=(()=>{
    const plan=offer();
    if(cur&&!$('crossEmpty').hidden){
      $('crossEmpty').textContent=topics[val('crossFilter')]?'本图已无匹配项，可切至下一张或取消勾选查看其他候选。':
-       plan.block?plan.block+'。':'暂无待判项，请核对全图或逐类查漏。';
+       plan.block?plan.block+'。':eligible().length?'逐项待判已清空，普通建议仍待采纳。':'本图无逐项待判，可直接换图。';
    }
    reviewButton.disabled=!!plan.block;
    for(const button of $('hints').querySelectorAll('[data-cross-add]')){
@@ -1096,5 +1220,5 @@ const assist=(()=>{
    g.save();g.setLineDash([7/zoom,4/zoom]);g.strokeStyle='#081f36';g.lineWidth=4/zoom;
    g.strokeRect(x,y,w,h);g.strokeStyle='#49dafa';g.lineWidth=2/zoom;g.strokeRect(x,y,w,h);g.restore();
  }
- return {start,invalidate,include,tile,high,clear,badge,compare,open,render,hints,focus,add,outline,afterVote,first,groupLabel,checkCategory,hidden,prefix,pickable,revealSelected};
+ return {loading,direct,preserveFrame,queueCount,resetRetry,start,invalidate,include,tile,high,clear,badge,compare,open,render,hints,focus,add,outline,afterVote,first,groupLabel,checkCategory,hidden,prefix,pickable,revealSelected};
 })();

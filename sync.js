@@ -29,9 +29,9 @@ const teamSync=(()=>{
  function state(){
    if(!started)return;
    const {total,conflicts,oversize}=reviewStore.pending();
-   const el=$('sync');
-   el.dataset.mode=conflicts.length||error?'warn':offline?'down':total||more?'wait':'ok';
-   el.textContent=error?'保存异常':conflicts.length?'冲突 '+conflicts.length+' 张':offline?'离线 · 待传 '+total:total?'待同步 '+total+' 张':more||!last?'同步中…':'已同步';
+   const el=$('sync'),busy=more||!last||seq!==done;
+   el.dataset.mode=conflicts.length||error?'warn':offline?'down':total||busy?'wait':'ok';
+   el.textContent=error?'保存异常':conflicts.length?'冲突 '+conflicts.length+' 张':offline?'离线 · 待传 '+total:total?'待同步 '+total+' 张':busy?'同步中…':'已同步';
    if(oversize.length){el.dataset.mode='warn';el.textContent='超限 '+oversize.length+' 张'}
    const rec=cur&&reviewStore.info(cur.row.uid);
    const desc=rec?(rec.sync.conflict?'本图冲突 · 点击处理':rec.sync.dirty?'本图待传':'标注人 '+rec.sync.actor):'';
@@ -45,8 +45,9 @@ const teamSync=(()=>{
    if(!started)return;
    state();schedule(750);
  }
+ let needsFilter=false;
  function refresh(changed){
-   Object.assign(data.reviews,changed);
+   Object.assign(data.reviews,changed);needsFilter=true;
    if(Object.keys(changed).length){
      stats();tiles();
      if(cur&&changed[cur.row.uid]){cur=null;openAt(idx)}
@@ -64,11 +65,13 @@ const teamSync=(()=>{
  }
  async function run(){
    if(!started||running||error)return;
-   running=true;more=false;let retry=false;
+   running=true;let retry=false,again=false;
    try{
      for(const split of Object.keys(keys)){
        const {writes,actor}=reviewStore.pending(split);
        const r=await call(split,writes,actor);
+       again=again||!!r.more;
+       if(r.more||r.changes.length||r.acks.length||r.conflicts.length){more=true;state()}
        if(r.changes.length||r.acks.length||r.conflicts.length){
          await serial(async()=>{
            const active=cur?.row.uid;
@@ -78,9 +81,9 @@ const teamSync=(()=>{
            finally{if(freeze)$('work').inert=false}
          });
        }
-       cursors[split]=r.cursor;more=more||r.more;
+       cursors[split]=r.cursor;
      }
-     offline=false;problem='';last=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+     more=again;offline=false;problem='';last=new Date().toLocaleTimeString('zh-CN',{hour12:false});
    }catch(e){
      if(e.message==='当前操作尚未结束')retry=true;
      else{
@@ -89,6 +92,11 @@ const teamSync=(()=>{
      }
    }finally{
      running=false;state();
+     if(needsFilter&&!more&&!retry&&!offline&&!error&&!drag&&!$('work').inert&&!document.querySelector('dialog[open]')&&seq===done&&
+        !assist.loading()&&(cur||!sel.length)){
+       needsFilter=false;
+       filter(assist.preserveFrame());
+     }
      schedule(retry?600:offline?12000:more||reviewStore.pending().total?200:5000);
      if($('teamPanel').open&&!view)show();
    }
