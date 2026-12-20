@@ -23,7 +23,7 @@ function reviewed(row,c=0){
 }
 function stats(){
  let count=0;for(const row of data.images)if(reviewed(row))count++;
- $('progress').textContent='人工已审完 '+count.toLocaleString()+' / '+data.images.length.toLocaleString();
+ $('progress').textContent='六类查漏完成 '+count.toLocaleString()+' / '+data.images.length.toLocaleString();
 }
 function save(){
  if(!cur||error)return;
@@ -41,7 +41,8 @@ function save(){
 window.onbeforeunload=e=>{if(seq!==done||drag||teamSync.unsent()){e.preventDefault();e.returnValue=''}};
 function filter(preserve=false){
  // While the sidecar is loading never present a provisional unfiltered item as the first task.
- if(val('crossFilter')&&assist.loading())return;
+ if(teamSync.booting())return;
+ if(assist.loading()){$('msg').textContent='正在整理人工待判…';return}
  const keep=preserve===true&&cur?cur.row:null;
  const c=+val('cat'),q=val('query').trim().toUpperCase(),s=val('source'),f=val('status');
  sel=data.images.filter(r=>{
@@ -77,20 +78,33 @@ function filter(preserve=false){
      sel.splice(j<0?sel.length:j,0,keep);
    }
    idx=sel.indexOf(keep);page=Math.floor(idx/step);tiles();
-   $('prev').disabled=idx===0;$('next').disabled=idx>=sel.length-1;
+
    return;
  }
  page=0;openAt(0);
 }
 const step=30;
+// Retain the current frame for undo, but show and navigate only unfinished rows.
+let visible=[];
+function taskQueue(){return ['individual','pending','duplicate','helmet','look'].includes(val('crossFilter'))}
+function adjacent(direction){
+ const pos=direction>0?visible.find(i=>i>idx):visible.findLast(i=>i<idx);
+ if(pos!==undefined)return pos;
+ if(direction>0&&taskQueue()&&!visible.includes(idx)&&visible.length)return visible[0];
+ return -1;
+}
 function tiles(){
- const pages=Math.ceil(sel.length/step);$('total').textContent=sel.length+' 张';
+ visible=sel.map((r,i)=>i).filter(i=>!taskQueue()||assist.remainingRow(sel[i]));
+ const before=visible.findIndex(i=>i>=idx);
+ page=Math.max(0,Math.floor((before<0?visible.length-1:before)/step));
+ const pages=Math.ceil(visible.length/step);$('total').textContent=visible.length+' 张';
+ $('prev').disabled=adjacent(-1)<0;$('next').disabled=adjacent(1)<0;
  $('pages').textContent=(pages?page+1:0)+' / '+pages+' 页';$('back').disabled=page<1;$('more').disabled=page>=pages-1;
  const top=$('list').scrollTop;
- $('list').innerHTML=sel.slice(page*step,(page+1)*step).map((r,j)=>{
-  const i=j+page*step,ok=reviewed(r),high=assist.high(r),add=r.items.filter(a=>a[1]==='discovery').length;
-  return '<button class="tile '+(idx===i?'selected':'')+'" data-index="'+i+'"><div class="line"><b>'+esc(r.uid)+'</b><span class="grow"></span><span class="tag '+(ok?'ok':high?'hot':'')+'">'+(ok?'已审完':high?'优先复核':data.reviews[r.uid]?'审核中':'待审核')+'</span></div><small>'+esc(r.scene)+' · '+r.items.length+' 实例 · '+add+' 补检'+assist.tile(r)+(r.hints.length?' · '+r.hints.length+' 待查框':'')+'</small></button>'
- }).join('')||'<div class="empty">没有匹配的图像</div>';
+ $('list').innerHTML=visible.slice(page*step,(page+1)*step).map(i=>{
+  const r=sel[i],ok=reviewed(r),high=assist.high(r),add=r.items.filter(a=>a[1]==='discovery').length;
+  return '<button class="tile '+(idx===i?'selected':'')+'" data-index="'+i+'"><div class="line"><b>'+esc(r.uid)+'</b><span class="grow"></span><span class="tag '+(ok?'ok':high?'hot':'')+'">'+(ok?'查漏完成':high?'优先复核':assist.progress(r))+'</span></div><small>'+esc(r.scene)+' · '+r.items.length+' 实例 · '+add+' 补检'+assist.tile(r)+(r.hints.length?' · '+r.hints.length+' 待查框':'')+'</small></button>'
+ }).join('')||'<div class="empty">'+(taskQueue()?'当前筛选下没有待判项':'没有匹配的图像')+'</div>';
  $('list').scrollTop=top;
 }
 async function openAt(i){
@@ -98,13 +112,13 @@ async function openAt(i){
  if(drag)stop();
  await chain;if(error||t!==token)return;
  idx=i;page=Math.floor(i/step);tiles();$('list').querySelector('.selected')?.scrollIntoView({block:'nearest'});
- $('prev').disabled=i===0;$('next').disabled=i>=sel.length-1;
+
  cur=null;manual=-1;selected=-1;historyMask=[];drag=null;cursor=null;hold=false;
  $('cards').innerHTML=$('hints').innerHTML=$('checks').innerHTML=$('extra').innerHTML=$('cc').textContent=$('ic').textContent=$('meta').textContent='';
  assist.clear();
  $('solo').checked=false;$('note').value='';$('note').disabled=true;
- $('msg').classList.remove('retry');$('msg').textContent=sel.length?'正在读取…':'没有符合条件的图片';$('uid').textContent=sel[i]?.uid||'—';
- fit();setTool('view');if(!sel[i])return;
+ $('msg').classList.remove('retry');$('msg').textContent=sel.length?'正在读取…':taskQueue()?'当前筛选下没有待判项':'没有符合条件的图片';$('uid').textContent=sel[i]?.uid||'—';
+ fit();setTool('view');teamSync.state();if(!sel[i])return;
  try{
   let row=sel[i];const [img,r]=await online.picture(row);
   if(t===token)online.prefetch(sel[i+1]);
@@ -154,8 +168,8 @@ function panel(){
   const n=cur.items.filter(a=>a.category_id==k).length+d.boxes.filter(b=>b.category_id==k).length;
   return '<div class="check">'+dot(k)+esc(name)+'<small>'+assist.groupLabel(k,n)+'</small><span class="grow"></span><select data-c="'+k+'" class="'+(d.checks[k]||'')+'">'+['','none','missing','complete'].map(v=>'<option value="'+v+'" '+(v===d.checks[k]?'selected':'')+'>'+(text[v]||'待查')+'</option>').join('')+'</select></div>'
  }).join('');
- $('cc').textContent=Object.keys(cats).filter(k=>reviewed(cur.row,k)).length+' / '+Object.keys(cats).length+' 已审完';
- $('ic').textContent=Object.keys(d.actions).length+' / '+cur.items.length+' 已判定';
+ $('cc').textContent=Object.keys(cats).filter(k=>reviewed(cur.row,k)).length+' / '+Object.keys(cats).length+' 已查漏';
+ $('ic').textContent=cur.items.filter(a=>assist.finished(a)).length+' / '+cur.items.length+' 已判定';
  let top=$('cards').scrollTop;
  $('cards').innerHTML=cur.items.map((a,i)=>{
   const k=a.category_id;
@@ -259,7 +273,7 @@ function paint(){
  });
  assist.outline(ctx);
  cur.d.boxes.forEach((b,i)=>{
-  if(chk('solo')&&i!==manual)return;
+  if(i!==manual&&(chk('solo')||chk('crossOnly')&&b.accepted))return;
   ctx.save();if(chk('mask')){ctx.globalAlpha=val('opacity')/100;ctx.drawImage(cur.manuals[i],0,0);ctx.globalAlpha=1}
   if(chk('bbox')){ctx.strokeStyle=colors[b.category_id];ctx.strokeRect(...b.bbox)}ctx.restore();
  })
@@ -320,7 +334,12 @@ function stop(){
  if(p.kind==='view'){
  if(Math.abs(dx-p.dx)+Math.abs(dy-p.dy)<4){
  const x=Math.floor(p.x),y=Math.floor(p.y);
- const i=chk('solo')?-1:cur.items.findIndex(a=>assist.pickable(a)&&a.map.getContext('2d').getImageData(x,y,1,1).data[3]>0);
+ const i=chk('solo')||hold?-1:cur.items.findIndex(a=>{
+   if(!assist.pickable(a))return false;
+   if(chk('mask')&&+val('opacity')>0)return a.map.getContext('2d').getImageData(x,y,1,1).data[3]>0;
+   const [l,t,w,h]=a.bbox;
+   return chk('bbox')&&x>=l&&x<l+w&&y>=t&&y<t+h;
+ });
  if(i>=0){choose(i);$('cards').querySelector('.selected')?.scrollIntoView({block:'nearest'})}}
  }else if(p.kind==='box'){
  const clamp=(v,m)=>Math.max(0,Math.min(m,Math.round(v)));
@@ -337,15 +356,10 @@ $('undo').onclick=()=>{if(historyMask.length)updateMask(historyMask.pop())};
 $('reset').onclick=()=>{historyMask=[];if(selected>=0)delete cur.d.models[cur.items[selected].id];updateMask(null)};
 $('plus').onclick=()=>scale(1.33);$('minus').onclick=()=>scale(.75);$('fit').onclick=fit;
 for(const id of ['mask','bbox','opacity','solo','size'])$(id).oninput=paint;
-$('prev').onclick=()=>{if(idx>0)openAt(idx-1)};
-$('next').onclick=()=>{
- let i=idx+1;
- if(['individual','pending','duplicate','helmet'].includes(val('crossFilter'))){
-   while(i<sel.length&&!assist.include(sel[i],+val('cat'),data.reviews[sel[i].uid]?.data))i++;
- }
- if(i<sel.length)openAt(i);else filter();
-};
-$('back').onclick=()=>openAt((page-1)*step);$('more').onclick=()=>openAt((page+1)*step);
+for(const [id,direction] of [['prev',-1],['next',1]]){
+ $(id).onclick=()=>{const i=adjacent(direction);if(i>=0)openAt(i)};
+}
+$('back').onclick=()=>openAt(visible[(page-1)*step]);$('more').onclick=()=>openAt(visible[(page+1)*step]);
 $('list').onclick=e=>{const b=e.target.closest('[data-index]');if(b)openAt(+b.dataset.index)};
 $('export').onclick=async()=>{await chain;if(!error){try{await reviewStore.exportFile();notify('已导出备份')}catch(e){alert(e.message)}}else if(cur){
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'DsLMF_L1_review_v1',dataset_sha256:data.rev,categories:cats,reviews:[{uid:cur.row.uid,id:cur.row.id,scene:cur.row.scene,width:cur.row.width,height:cur.row.height,split:cur.row.split,helmet_without_person_ref:cur.row.helmet_without_person_ref,n:cur.n+1,updated:new Date().toISOString(),data:cur.d}]})]));a.download=cur.row.uid+'_unsaved.json';a.click()
@@ -391,7 +405,11 @@ async function init(){
    if(['conflict','revise','missing','done','todo'].includes(q))$('status').value=q;
    else if(q!=='all')$('crossFilter').value=q&&[...$('crossFilter').options].some(o=>o.value===q)?q:'individual';
  }
- $('crossFilter').onchange=()=>{assist.resetRetry();$('crossOnly').checked=true;filter()};
+ $('crossFilter').onchange=()=>{
+   assist.resetRetry();$('crossOnly').checked=true;
+   if(['miss','human'].includes(val('crossFilter')))$('coverage').open=true;
+   filter()
+ };
  $('status').onchange=()=>{
    if(val('status')){assist.resetRetry();$('crossFilter').value=''}
    filter();
@@ -464,7 +482,7 @@ const assist=(()=>{
  function applyQueue(){
    if(loading())return;
    const failed=[...status.values()].includes('failed');
-   if(failed&&val('crossFilter')){
+   if(failed&&val('crossFilter')&&!['individual','human','miss','rejected'].includes(val('crossFilter'))){
      retryQueue=val('crossFilter');
      $('crossFilter').value='';
    }else if(!failed&&retryQueue&&!val('crossFilter')){
@@ -473,7 +491,7 @@ const assist=(()=>{
      }
      retryQueue='';
    }
-   if(val('crossFilter')||retryQueue){
+   if((!teamSync.booting()&&!cur)||val('crossFilter')||retryQueue){
      if(cur&&(error||drag||manual>=0||tool!=='view'||historyMask.length||seq!==done||document.querySelector('dialog[open]')))return;
      filter();
    }
@@ -646,7 +664,9 @@ const assist=(()=>{
  function statusLine(){
    const busy=[...status.values()].includes('loading');
    const failed=[...status].filter(([,a])=>a==='failed').map(([s])=>s==='train'?'训练集':'测试集');
-   $('crossFilter').disabled=busy||!!failed.length&&!byUid.size;
+   $('crossFilter').disabled=busy;
+   for(const option of $('crossFilter').options)
+     option.disabled=!!failed.length&&!byUid.size&&!['','individual','human','miss','rejected'].includes(option.value);
    $('crossStatus').hidden=!failed.length&&!busy;
    $('crossStatus').querySelector('span').textContent=failed.length?failed.join('、')+'缺少复核建议，仍可人工审核。':'正在读取模型建议…';
    $('crossRetry').hidden=!failed.length;
@@ -685,10 +705,6 @@ const assist=(()=>{
    const aligned=(vote==='reject'&&x?.no.has(id))||(vote==='accept'&&(x?.ok.has(id)||x?.yes.has(id)));
    if(aligned&&broken(x,d,id)&&!['complete','none'].includes(d?.checks?.[k]))return 'human';
    if(final(d?.actions?.[id]))return 'done';
-   if(!x||own(d?.actions,id)||edited(d,id)||own(d?.checks,k)||broken(x,d,id))return 'human';
-   if(x.no.has(id))return 'no';
-   if(x.yes.has(id))return 'yes';
-   if(x.ok.has(id))return 'ok';
    return 'human';
  }
  function invalidate(a){
@@ -714,11 +730,14 @@ const assist=(()=>{
    for(const [k,,,id] of row.items)counts[mode(x,d,id,k)]++;
    return counts;
  }
- const topics={pending:'仅上轮待判',duplicate:'仅重复待判',helmet:'仅帽误人待判',excluded:'仅原排除项',record:'仅回查历史通过项'};
+ const topics={rejected:'仅当前驳回',auto:'仅原自动处理',ok:'仅原成组项',pending:'仅上轮待判',duplicate:'仅重复待判',helmet:'仅帽误人待判',excluded:'仅原排除项',record:'仅回查历史通过项'};
  // Keep the original reason searchable even when source() deliberately
  // disables suggestions for a sync conflict. This never enables a vote.
  function topicMatch(query,x,d,id,k,locked){
+   if(query==='rejected')return d?.actions?.[id]==='reject';
    if(!x)return false;
+   if(query==='auto')return x.yes.has(id)||x.no.has(id)||x.ok.has(id);
+   if(query==='ok')return x.ok.has(id);
    if(query==='pending')return x.previous.has(id)&&mode(locked?null:x,d,id,k)==='human';
    if(query==='excluded')return x.no.has(id);
    if(query==='record')return (x.why[id]||'').includes('历史通过需回查')&&d?.actions?.[id]!=='reject';
@@ -732,7 +751,10 @@ const assist=(()=>{
      topicMatch(val('crossFilter'),byUid.get(cur.row.uid),cur.d,a.id,a.category_id,conflict(cur.row));
  }
  function onList(a){
-   return !chk('crossOnly')||(topics[val('crossFilter')]?inTopic(a):current(a)==='human');
+   if(!chk('crossOnly'))return true;
+   if(topics[val('crossFilter')])return inTopic(a);
+   if(val('cat')&&a.category_id!=val('cat'))return false;
+   return current(a)==='human';
  }
  function include(row,c,d){
    const query=val('crossFilter');
@@ -745,21 +767,20 @@ const assist=(()=>{
    const unresolved=k=>match(k)&&!['complete','none'].includes(d?.checks?.[k]);
    const missing=x?.miss.some(({k})=>unresolved(k))||row.hints?.some(h=>unresolved(h.category_id))||Object.keys(d?.checks||{}).some(k=>match(+k)&&d.checks[k]==='missing');
    if(query==='individual')return row.items.some(([k,,,id])=>match(k)&&mode(x,d,id,k)==='human');
-   if(query==='fast')return !!x&&!d&&!row.hints?.length&&!x.miss.length&&row.items.some(([k])=>match(k))&&
-     !!(x.ok.size+x.yes.size)&&!summary(row,d).human;
+   if(query==='fast')return !!x&&!row.hints?.length&&!x.miss.length&&row.items.some(([k,,,id])=>match(k)&&d?.actions?.[id]==='accept')&&!summary(row,d).human;
    if(query==='miss')return !!missing||!!d?.boxes?.some(b=>match(b.category_id)&&!b.accepted);
    if(query==='human'){
      if(conflict(row))return true;
      if(missing||d?.boxes?.some(b=>match(b.category_id)&&!b.accepted))return true;
      // With no positive instance we require class-by-class inspection.
      if(x?.no.size&&!d?.boxes?.some(b=>b.accepted)&&!row.items.some(([k,,,id])=>
-       d?.actions?.[id]==='accept'||['ok','yes'].includes(mode(x,d,id,k)))&&
+       d?.actions?.[id]==='accept')&&
        Object.keys(cats).some(k=>unresolved(+k)))return true;
    }
    return row.items.some(([k,,,id])=>{
      if(!match(k))return false;
      const m=mode(x,d,id,k);
-     if(query==='auto')return !!x&&(x.yes.has(id)||x.no.has(id));
+
      if(query==='look')return m==='human'&&(x?.look.has(id)||broken(x,d,id));
      return query===m;
    });
@@ -775,14 +796,22 @@ const assist=(()=>{
    if(!item){
      remaining.clear();
      for(const row of sel)remaining.set(row.uid,taskCount(row));
-   }else if(remaining.has(item.row.uid))remaining.set(item.row.uid,taskCount(item.row));
+   }else if(sel.includes(item.row))remaining.set(item.row.uid,taskCount(item.row));
    let n=0;for(const v of remaining.values())n+=v;
-   $('scope').textContent='待判 '+n.toLocaleString()+' 项 · 按 → 换图';
+   $('scope').textContent=n?'待判 '+n.toLocaleString()+' 项 · 按 → 换图':'待判 0 项 · 本队列已清空';
+ }
+ function remainingRow(row){
+   if(['individual','pending'].includes(val('crossFilter')))return (remaining.get(row.uid)||0)>0;
+   return include(row,+val('cat'),data.reviews[row.uid]?.data);
+ }
+ function progress(row){
+   if(conflict(row))return '同步冲突';
+   return row.items.length?(summary(row,data.reviews[row.uid]?.data).human?'待判':'已判定'):'无候选';
  }
  function tile(r){
-   const x=source(r);if(!x)return '';
-   const n=summary(r,data.reviews[r.uid]?.data);
-   return (val('crossFilter')==='pending'?' · 上轮待判 '+taskCount(r):' · 待判 '+n.human)+(n.yes?' · 预通过 '+n.yes:'')+(n.no?' · 排除 '+n.no:'')+(n.ok?' · 建议 '+n.ok:'')+(x.miss.length?' · 疑漏 '+x.miss.length:'');
+   const x=source(r),n=summary(r,data.reviews[r.uid]?.data);
+   return (val('crossFilter')==='pending'?' · 上轮待判 '+taskCount(r):n.human?' · 待判 '+n.human:'')+
+     (n.done?' · 已判 '+n.done:'')+(x?.miss.length?' · 疑漏 '+x.miss.length:'');
  }
  function high(row){
    const x=source(row),d=data.reviews[row.uid]?.data;
@@ -794,15 +823,15 @@ const assist=(()=>{
    if(pairDialog.open)pairDialog.close();
    closeReview();
    $('crossReview').disabled=true;
-   $('crossBar').hidden=true;$('crossEmpty').hidden=true;$('crossUse').disabled=true;
+   $('crossBar').hidden=true;$('crossEmpty').hidden=true;
  }
  function badge(a,d){
    const x=byUid.get(cur.row.uid);if(!x)return '';
    const id=a.id,m=current(a),lost=broken(x,d,id);
-   const label=x.why[id]?.includes('历史通过需回查')?'历史回查':x.no.has(id)?'机器排除':x.yes.has(id)?'机器预通过':x.ok.has(id)?'普通建议通过':x.look.has(id)?'重点复核':'需人工判定';
-   const desc=d.actions[id]?'已判 · '+text[d.actions[id]]:edited(d,id)?'已调整':m==='human'?'人工待查':m==='ok'?'待采纳':'机器处理 · 免逐项确认';
-   const why=x.why[id],inactive=['human','done'].includes(m)&&(x.no.has(id)||x.yes.has(id)||x.ok.has(id));
-   return '<div class="crossBadge '+(m==='no'?'excluded':m==='yes'||m==='ok'?'agreed':m==='human'?'risk':'')+'"><span>'+(inactive?'原候选 · ':'')+label+'</span><span>'+desc+'</span></div>'+
+   const label=x.no.has(id)?'原机器判定 · 排除':x.yes.has(id)||x.ok.has(id)?'原机器判定 · 通过':x.why[id]?.includes('历史通过需回查')?'历史回查':x.look.has(id)?'重点复核':'候选实例';
+   const desc=d.actions[id]?'当前 · '+text[d.actions[id]]:edited(d,id)?'已调整 · 待判':'待判';
+   const why=x.why[id];
+   return '<div class="crossBadge '+(m==='human'?'risk':d.actions[id]==='reject'?'excluded':'agreed')+'"><span>'+label+'</span><span>'+desc+'</span></div>'+
      (lost&&m==='human'?'<small class="crossRisk">'+(linkedChange(x,d,id)?'关联人员或安全帽已改动，请核对当前轮廓。':x.no.has(id)?'保留项已更改，请复核此框。':'关联重复项已更改，请人工判定保留框。')+
        (final(d.actions[id])?'已保留原判定，请单独重新确认本类查漏。':'')+'</small>':'')+
      (why?'<small class="crossWhy" title="'+esc(why)+'">'+esc(why)+'</small>':'')+pairLinks(x,a);
@@ -901,20 +930,11 @@ const assist=(()=>{
    for(const el of $('crossPairButtons').querySelectorAll('button'))el.onclick=null;
    pairCheck=null;pairDecision.hidden=true;pairDecision.replaceChildren();pairImage.width=0;
  };
- function groupLabel(k,n){
-   if(!n)return '无候选';
-   const group=cur.items.filter(a=>a.category_id==k).map(current);
-   const yes=group.filter(m=>m==='yes').length,no=group.filter(m=>m==='no').length;
-   return yes||no?[yes?'预通过 '+yes:'',no?'排除 '+no:''].filter(Boolean).join(' · '):n+' 个';
- }
- function excluded(a){
-   const x=source(cur.row),d=cur.d;
-   return !!x?.no.has(a.id)&&!broken(x,d,a.id)&&!edited(d,a.id)&&
-     (current(a)==='no'||d.actions[a.id]==='reject');
- }
- function hidden(a){return !reveal&&excluded(a)&&!(val('crossFilter')==='excluded'&&inTopic(a))}
- function prefix(a){return excluded(a)?'排除 · ':current(a)==='yes'?'预通过 · ':''}
- function pickable(a){return !hidden(a)&&onList(a)}
+ function groupLabel(k,n){return n?n+' 个':'无候选'}
+ // The cards, mask layer, box labels and hit testing share one visibility predicate.
+ function hidden(a){return !onList(a)}
+ function prefix(a){return cur.d.actions[a.id]==='reject'?'驳回 · ':''}
+ function pickable(a){return !hidden(a)}
  function revealSelected(i){
    if(i>=0)interacted=true;
    if(jumpKey&&entry.get('uid')===cur?.row.uid)jumpKey=cur.items[i]?String(cur.items[i].id):null;
@@ -968,16 +988,14 @@ const assist=(()=>{
      $('cards').append(card);
    }
    const locked=conflict(row);
-   $('crossCounts').textContent=locked?'有冲突 · 暂停预判':val('crossFilter')==='pending'?'上轮待判 '+taskCount(row)+' · 本图共 '+n.human:x?'人工待查 '+n.human+(x.miss.length?' · 疑漏 '+x.miss.length:''):
-     status.get(row.split)==='loading'?'加载中…':'人工审核 '+n.human;
-   $('crossAutoLine').hidden=!x||locked||!(x.yes.size+x.no.size);
-   $('crossAuto').textContent='预通过 '+n.yes+' · 排除 '+n.no;
-   $('crossAuto').title='机器处理免逐项确认，未写入人工记录。原始预通过 '+(x?.yes.size||0)+' 项，排除 '+(x?.no.size||0)+' 项。';
+   const count=['individual','pending'].includes(val('crossFilter'))?taskCount(row):n.human;
+   $('crossCounts').textContent=locked?'本图存在同步冲突':count?(val('crossFilter')==='pending'?'上轮待判 ':'人工待查 ')+count:'本图无待判项';
+   const positive=items.filter(a=>d.actions[a.id]==='accept').length,negative=items.filter(a=>d.actions[a.id]==='reject').length;
+   $('crossAutoLine').hidden=!x||locked||!(x.yes.size+x.no.size+x.ok.size);
+   $('crossAuto').textContent=[positive?'已通过 '+positive:'',negative?'已驳回 '+negative:''].filter(Boolean).join(' · ');
+   $('crossAuto').title='本图当前判定，包含已保存的机器判定与人工修改。';
    $('crossReveal').setAttribute('aria-pressed',String(reveal));
    $('crossReveal').textContent=reveal?(topic?'返回专项筛选':'返回人工待查'):'查看/纠正自动处理';
-   $('crossUse').disabled=!n.ok||!!error;
-   $('crossUse').textContent='采纳建议 '+n.ok+' 项';
-   $('crossUse').title='只采纳本图全部普通建议（含隐藏项），不保存自动预判或查漏';
    $('crossBar').hidden=false;
    $('crossEmpty').hidden=!items.length||cards.some(card=>!card.hidden);
    reviewState();
@@ -994,13 +1012,20 @@ const assist=(()=>{
      $('crossOnly').checked=false;
      const x=byUid.get(cur.row.uid);
      const selectedAuto=cur.items.findIndex(a=>x?.no.has(a.id));
-     const i=selectedAuto>=0?selectedAuto:cur.items.findIndex(a=>x?.yes.has(a.id));
+     const i=selectedAuto>=0?selectedAuto:cur.items.findIndex(a=>x?.yes.has(a.id)||x?.ok.has(a.id));
      $('solo').checked=false;$('bbox').checked=true;$('mask').checked=true;
      choose(i);fit();
    }else if(manual<0){choose(first());$('cards').scrollTop=0}
    else panel();
  }
- $('crossOnly').onchange=()=>{$('crossOnly').blur();toggle(false)};
+ $('crossOnly').onchange=()=>{
+   $('crossOnly').blur();$('solo').checked=false;toggle(false);
+ };
+ $('coverageAll').onclick=()=>{
+   if(!cur||drag)return;
+   $('solo').checked=false;$('mask').checked=true;$('bbox').checked=true;
+   $('crossOnly').checked=false;toggle(false);fit();
+ };
  $('crossReveal').onclick=()=>{
    if(!cur||drag)return;
    $('crossOnly').checked=reveal;
@@ -1016,35 +1041,23 @@ const assist=(()=>{
  }
  function checkCategory(k,v){
    if(!cur||!own(cats,k)||drag||error||$('work').inert||$('crossDialog').open)return;
-   const d=cur.d,group=cur.items.filter(a=>a.category_id==k),add={};
+   const d=cur.d,group=cur.items.filter(a=>a.category_id==k);
    const fail=msg=>{alert(msg);panel()};
    if(stale())return fail('本图有同步冲突或新版本，请先核对。');
    if(v==='none'||v==='complete'){
-     for(const a of group){
-       const m=current(a);
-       if(m==='yes'||m==='no')add[a.id]=m==='yes'?'accept':'reject';
-     }
-     const values=group.map(a=>d.actions[a.id]||add[a.id]);
+     const values=group.map(a=>d.actions[a.id]);
      const extra=d.boxes.filter(b=>b.category_id==k);
-     if(v==='none'&&values.some(s=>s!=='reject'))return fail('还有未驳回的候选。请查看预通过项和其余待判项。');
+     if(v==='none'&&values.some(s=>s!=='reject'))return fail('已有通过项或尚有候选未处理，请先核实。');
      if(v==='complete'&&(!values.includes('accept')&&!extra.some(b=>b.accepted)||values.some(s=>!final(s))))
-       return fail('请先判定该类剩余候选或采纳建议，且至少通过一项。');
+       return fail('请先判定该类剩余候选，且至少通过一项。');
      if(extra.some(b=>v==='none'||!b.accepted))return fail('该类仍有补框，请核对。');
    }
-   Object.assign(d.actions,add);
+
    if(v)d.checks[k]=v;else delete d.checks[k];
    save();
    if(manual<0&&chk('crossOnly')&&(selected<0||!pickable(cur.items[selected])))choose(first());
    else panel();
  }
- $('crossUse').onclick=()=>{
-   if(!cur||drag||error||$('work').inert||$('teamPanel').open||$('crossDialog').open||$('manual').open)return;
-   if(stale()){alert('这张图有同步冲突或新版本，请先核对。');return}
-   const candidates=eligible();
-   if(!candidates.length)return;
-   for(const a of candidates)cur.d.actions[a.id]='accept';
-   save();panel();
- };
  // The full-frame shortcut can only fill blank fields after a separate,
  // explicit review of all six classes. It never infers absent classes silently.
  let preview=null;
@@ -1060,29 +1073,22 @@ const assist=(()=>{
    if(row.hints?.length||x.miss.length)return {block:'本图有定位提示，请人工逐类查漏'};
    const classes=Object.keys(cats);
    if(classes.length!==6||classes.some(k=>!['1','2','3','4','5','6'].includes(k)))return {block:'类别不完整'};
-   const add={},fill={},lines=[];
-   let total=0,yes=0,no=0,ok=0;
-   for(const a of items){
-     const m=current(a);
-     if(m==='done')continue;
-     if(m==='human')return {block:'请先处理待判或需修订的候选'};
-     add[a.id]=m==='no'?'reject':'accept';
-   }
+   const fill={},lines=[];
+   let total=0;
+   if(items.some(a=>current(a)!=='done'))return {block:'请先处理待判或需修订的候选'};
    for(const k of classes){
      const group=items.filter(a=>a.category_id==k);
-     const amount=m=>group.filter(a=>current(a)===m).length;
-     const pre=amount('yes'),drop=amount('no'),suggest=amount('ok');
-     const count=group.filter(a=>d.actions[a.id]==='accept').length+
-       d.boxes.filter(b=>b.category_id==k).length+pre+suggest;
+     const drop=group.filter(a=>d.actions[a.id]==='reject').length;
+     const count=group.filter(a=>d.actions[a.id]==='accept').length+d.boxes.filter(b=>b.category_id==k).length;
      const conclusion=count?'complete':'none',fixed=own(d.checks,k);
      if(fixed&&d.checks[k]!==conclusion)return {block:'已有查漏结论与当前判定不符，请逐项核对'};
      if(!fixed)fill[k]=conclusion;
-     lines.push({k,count,pre,drop,suggest,conclusion,fixed});
-     total+=count;yes+=pre;no+=drop;ok+=suggest;
+     lines.push({k,count,drop,conclusion,fixed});
+     total+=count;
    }
-   if(!Object.keys(fill).length&&!Object.keys(add).length)return {block:'本图已审完'};
+   if(!Object.keys(fill).length)return {block:'本图已完成查漏'};
    if(!total)return {block:'全图零通过，请逐类核实是否无目标'};
-   return {add,fill,lines,total,yes,no,ok};
+   return {fill,lines,total};
  }
  function unchanged(plan){
    return preview&&!plan.block&&preview.item===cur&&preview.uid===cur.row.uid&&preview.n===cur.n&&
@@ -1098,8 +1104,7 @@ const assist=(()=>{
    }
    const plan=offer();
    if(cur&&!$('crossEmpty').hidden){
-     $('crossEmpty').textContent=topics[val('crossFilter')]?'本图已无匹配项，可切至下一张或取消勾选查看其他候选。':
-       plan.block?plan.block+'。':eligible().length?'逐项待判已清空，普通建议仍待采纳。':'本图无逐项待判，可直接换图。';
+     $('crossEmpty').textContent=taskQueue()?(visible.length?'本图待判已处理，可换图或取消勾选回看。':'当前筛选下没有待判项，可取消勾选回看。'):'本图无匹配卡片，可取消勾选回看。';
    }
    reviewButton.disabled=!!plan.block;
    for(const button of $('hints').querySelectorAll('[data-cross-add]')){
@@ -1120,8 +1125,8 @@ const assist=(()=>{
    if(plan.block||dialog.open||$('manual').open||$('teamPanel').open)return reviewState();
    preview={item:cur,uid:cur.row.uid,n:cur.n,token,seq,d:JSON.stringify(cur.d),plan:JSON.stringify(plan)};
    $('crossTitle').textContent='核对全图　'+cur.row.uid;
-   $('crossProposed').textContent='本次预通过 '+plan.yes+' 项，排除 '+plan.no+' 项，另采纳普通建议 '+plan.ok+' 项。共通过 '+plan.total+' 个实例，含已有通过项及已确认的补框。';
-   $('crossRows').innerHTML=plan.lines.map(r=>'<tr><th>'+esc(cats[r.k])+'</th><td>'+r.count+'</td><td>'+r.pre+'</td><td>'+r.drop+'</td><td>'+r.suggest+'</td><td class="'+(r.fixed?'fixed':'')+'">'+(r.fixed?'保留 · ':'')+text[r.conclusion]+'</td></tr>').join('');
+   $('crossProposed').textContent='本图已通过 '+plan.total+' 个实例，含已确认的补框。本次只保存查漏结论。';
+   $('crossRows').innerHTML=plan.lines.map(r=>'<tr><th>'+esc(cats[r.k])+'</th><td>'+r.count+'</td><td>'+r.drop+'</td><td class="'+(r.fixed?'fixed':'')+'">'+(r.fixed?'保留 · ':'')+text[r.conclusion]+'</td></tr>').join('');
    const raw=$('crossRaw');
    raw.width=Math.min(840,cur.row.width);raw.height=Math.round(raw.width*cur.row.height/cur.row.width);
    raw.getContext('2d').drawImage(cur.img,0,0,raw.width,raw.height);
@@ -1141,7 +1146,7 @@ const assist=(()=>{
    const plan=offer();
    if(!unchanged(plan)){commitButton.disabled=true;$('crossStale').hidden=false;return}
    commitButton.disabled=true;
-   Object.assign(cur.d.actions,plan.add);
+
    Object.assign(cur.d.checks,plan.fill);
    closeReview();save();panel();
  };
@@ -1152,7 +1157,10 @@ const assist=(()=>{
  new MutationObserver(()=>{
    if(!data)return;
    const next=JSON.stringify(reviewStore.pending().conflicts.sort());
-   if(syncConflicts!==next){syncConflicts=next;stats();tiles()}
+   if(syncConflicts!==next){
+     syncConflicts=next;
+     if(!teamSync.booting()&&cur){stats();queueCount();tiles()}
+   }
  }).observe($('sync'),{childList:true,characterData:true,subtree:true});
  for(const id of ['state','sync'])observer.observe($(id),{childList:true,characterData:true,subtree:true});
  observer.observe($('work'),{attributes:true,attributeFilter:['inert']});
@@ -1220,5 +1228,5 @@ const assist=(()=>{
    g.save();g.setLineDash([7/zoom,4/zoom]);g.strokeStyle='#081f36';g.lineWidth=4/zoom;
    g.strokeRect(x,y,w,h);g.strokeStyle='#49dafa';g.lineWidth=2/zoom;g.strokeRect(x,y,w,h);g.restore();
  }
- return {loading,direct,preserveFrame,queueCount,resetRetry,start,invalidate,include,tile,high,clear,badge,compare,open,render,hints,focus,add,outline,afterVote,first,groupLabel,checkCategory,hidden,prefix,pickable,revealSelected};
+ return {loading,direct,preserveFrame,queueCount,progress,remainingRow,finished:a=>current(a)==='done',resetRetry,start,invalidate,include,tile,high,clear,badge,compare,open,render,hints,focus,add,outline,afterVote,first,groupLabel,checkCategory,hidden,prefix,pickable,revealSelected};
 })();

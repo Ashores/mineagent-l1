@@ -3,6 +3,7 @@ const teamSync=(()=>{
  const enc=new TextEncoder(),dec=new TextDecoder();
  const cursors={train:0,test:0};
  let base,keys,qa,name,running=false,started=false,timer,offline=false,last='',more=false,problem='',view;
+ let boot=true,loaded=0,continuation=null;
  const nick=$('actor');
  const clean=s=>Array.from((s||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim().toWellFormed()).slice(0,32).join('');
  nick.value=localStorage.getItem('mineagent:l1:actor')||'';
@@ -33,8 +34,10 @@ const teamSync=(()=>{
    el.dataset.mode=conflicts.length||error?'warn':offline?'down':total||busy?'wait':'ok';
    el.textContent=error?'保存异常':conflicts.length?'冲突 '+conflicts.length+' 张':offline?'离线 · 待传 '+total:total?'待同步 '+total+' 张':busy?'同步中…':'已同步';
    if(oversize.length){el.dataset.mode='warn';el.textContent='超限 '+oversize.length+' 张'}
+   $('localOnly').hidden=!offline;
+   if(boot&&!offline)$('msg').textContent='正在同步审核记录…'+(loaded?' 已读取 '+loaded.toLocaleString()+' 条':'');
    const rec=cur&&reviewStore.info(cur.row.uid);
-   const desc=rec?(rec.sync.conflict?'本图冲突 · 点击处理':rec.sync.dirty?'本图待传':'标注人 '+rec.sync.actor):'';
+   const desc=rec?(rec.sync.conflict?'本图冲突 · 点击处理':rec.sync.dirty?'本图待传':rec.sync.actor==='L1自动复核'?'最近更新 · L1自动复核':'标注人 '+rec.sync.actor):'';
    $('by').textContent=desc;$('by').title=desc;
    el.title=(problem||('上次同步 '+last))+' · 点击查看详情';
  }
@@ -47,7 +50,9 @@ const teamSync=(()=>{
  }
  let needsFilter=false;
  function refresh(changed){
-   Object.assign(data.reviews,changed);needsFilter=true;
+   Object.assign(data.reviews,changed);
+   if(boot)return;
+   if(Object.keys(changed).length)needsFilter=true;
    if(Object.keys(changed).length){
      stats();tiles();
      if(cur&&changed[cur.row.uid]){cur=null;openAt(idx)}
@@ -66,11 +71,13 @@ const teamSync=(()=>{
  async function run(){
    if(!started||running||error)return;
    running=true;let retry=false,again=false;
+   const activeSplits=continuation||Object.keys(keys),follow=[];
    try{
-     for(const split of Object.keys(keys)){
+     for(const split of activeSplits){
        const {writes,actor}=reviewStore.pending(split);
        const r=await call(split,writes,actor);
        again=again||!!r.more;
+       if(r.more)follow.push(split);
        if(r.more||r.changes.length||r.acks.length||r.conflicts.length){more=true;state()}
        if(r.changes.length||r.acks.length||r.conflicts.length){
          await serial(async()=>{
@@ -82,22 +89,30 @@ const teamSync=(()=>{
          });
        }
        cursors[split]=r.cursor;
+       if(boot)loaded+=r.changes.length;
      }
-     more=again;offline=false;problem='';last=new Date().toLocaleTimeString('zh-CN',{hour12:false});
+     continuation=follow.length?follow:null;
+     more=again;offline=false;problem='';
+     if(!again)last=new Date().toLocaleTimeString('zh-CN',{hour12:false});
    }catch(e){
+     continuation=null;
      if(e.message==='当前操作尚未结束')retry=true;
      else{
        offline=true;
        problem=e.name==='TypeError'||e.name==='TimeoutError'?'请连接校园网或 VPN，并允许本网站访问本地网络。':e.message;
      }
    }finally{
+     const ready=boot&&(!retry&&!more||offline);
+     if(ready)boot=false;
      running=false;state();
+     if(ready){stats();filter()}
      if(needsFilter&&!more&&!retry&&!offline&&!error&&!drag&&!$('work').inert&&!document.querySelector('dialog[open]')&&seq===done&&
         !assist.loading()&&(cur||!sel.length)){
        needsFilter=false;
        filter(assist.preserveFrame());
      }
-     schedule(retry?600:offline?12000:more||reviewStore.pending().total?200:5000);
+     if(!retry&&!offline&&more)queueMicrotask(run);
+     else schedule(retry?600:offline?12000:reviewStore.pending().total?200:5000);
      if($('teamPanel').open&&!view)show();
    }
  }
@@ -191,5 +206,5 @@ const teamSync=(()=>{
    leaving=true;location.reload()
  }
  function start(){started=true;state();schedule(0)}
- return {configure,start,changed,state,lock,unsent,actor:()=>name,workspace:()=>qa?':qa:'+qa:''};
+ return {configure,start,changed,state,lock,unsent,booting:()=>boot,actor:()=>name,workspace:()=>qa?':qa:'+qa:''};
 })();
