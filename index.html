@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self' http://*:18764; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'"><title>MineAgent · L1 v2 精修审核</title><link rel="stylesheet" href="ui.css?v=cross2"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self' http://*:18764; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'none'"><title>MineAgent · L1 v2 精修审核</title><link rel="stylesheet" href="ui.css?v=cross3"></head>
 <body><section id="gate">
  <div class="landing">
   <div class="mast"><span class="brand">M</span><strong>MineAgent</strong><span class="mastSep"></span><span>综采工作面视觉评测</span><span class="grow"></span><span class="pill">L1　/　V2</span></div>
@@ -44,20 +44,32 @@
   <div class="gatefoot"><span>训练集 4,256 张　 ·　 测试集 2,128 张</span><span>建议使用桌面版 Chrome 或 Edge</span></div>
  </div>
 </section>
+<dialog id="crossCompare" aria-labelledby="crossPairTitle">
+  <div class="line"><b id="crossPairTitle">重复框对照</b><span class="grow"></span><button type="button" id="crossPairClose" autofocus>关闭</button></div>
+  <canvas id="crossPairImage" aria-label="两个候选在同一位置和缩放比例下的局部图"></canvas>
+  <div class="line" id="crossPairButtons">
+    <button type="button" data-side="0"></button><button type="button" data-side="1"></button>
+    <button type="button" data-side="2">原图</button>
+  </div>
+  <div id="crossPairState" role="status"></div>
+</dialog>
 <dialog id="crossDialog" aria-labelledby="crossTitle" aria-describedby="crossWarning">
 <h2 id="crossTitle"></h2>
 <div class="crossPreview">
 <div><canvas id="crossRaw" aria-label="原图缩略图"></canvas><small id="crossProposed"></small></div>
-<table><thead><tr><th>类别</th><th>通过数</th><th>其中采纳</th><th>查漏结论</th></tr></thead><tbody id="crossRows"></tbody></table></div>
-<p id="crossWarning">请先逐类核对整幅原图。机器不能确认“无目标”。确认后会通过上表中的建议并补齐空白查漏项，已有判定与修改全部保留。若有疑问，请返回逐项检查。</p>
+<table><thead><tr><th>类别</th><th>通过数</th><th>预通过</th><th>排除</th><th>建议通过</th><th>查漏结论</th></tr></thead><tbody id="crossRows"></tbody></table></div>
+<p id="crossWarning">请对照原图逐类核实，尤其检查机器排除项和“无目标”类别。确认后将写入上表的预通过、排除和建议通过判定，并按表补齐查漏。已有判定和修改保留。</p>
 <div id="crossStale" role="alert" hidden>审核状态已变化。请关闭后重新核对。</div>
 <div class="crossDecide"><button id="crossCancel" type="button" autofocus>取消并返回</button>
 <button id="crossCommit" type="button">我已核对六类，确认保存</button></div>
 </dialog>
 <dialog id="manual"><h2>在线审核说明</h2>
-<p><b>模型复核</b>　建议仅针对默认掩码。点击「采纳本图」会一次通过本图所有未处理的建议，包括当前筛选隐藏的候选。已判定、已修边、已选模型、已设置查漏结论的类别内对应记录均保留。可逐个点击「通过」撤回。查漏仍由人确认。</p>
-<p><b>核对全图</b>　确认原图中六类目标都已经查清后，点击此按钮预览拟通过数和查漏结论。只有在弹窗中再点击确认才会保存。存在待修订、待判、未通过的补框或疑似漏标时，请逐项处理。按钮不可用时，悬停可查看原因。</p>
-<p>「可直接核对全图」只列出未开始、候选全部获建议且没有待查框的图片。左侧「需人工判定」筛选含未通过交叉复核的待判实例、未通过的补框或疑似漏标待查的图片。右侧「仅人工待查」仅过滤候选卡片。点击图下「疑似漏标」定位蓝色虚线框，确认有漏标后可点「载入轮廓」创建待核对的补框，修边后单独通过。该类已有查漏结论或附近有补框时按钮禁用。机器建议缺失时仍可正常审核，IoU 只表示模型间一致性。</p><p>按图号、场景或候选来源筛选。选择分工人数与组号后，可复制分工链接。分组按图号取余，同一批请使用相同人数。链接不含访问文件，分组仅用于分工。</p>
+<p><b>先看人工待查</b>　默认显示待判和需修订的候选卡片，重点项优先。画面保留预通过目标，隐藏机器排除的重复框及误检。取消「仅人工待查」可看所有卡片，点「查看/纠正自动处理」可同时显示被排除的框和掩码，点卡片定位，再选通过、需修订或驳回。再点已选的判定可撤回。撤回后未修改的原候选可能重新显示机器预判。</p>
+<p><b>专项核查</b>　选「重复待判」「仅帽误人待判」或「查看自动排除」可优先定位相关项。右侧勾选框可切换专项卡片和全部卡片。自动排除按原建议列出，含后来改判的项。点「对照」只看对方，来回切换两个框和原图，关闭后继续原操作。</p>
+<p><b>保存规则</b>　预通过与排除只供预览，不计入已审进度。逐类选择「已查完整」或「已查无目标」会同时保存该类显示的预通过和排除。点击「采纳建议」仅通过本图尚未处理的普通建议，含隐藏卡片。修改备注、定位、浏览原图和补标均不会采纳其他判定。已有判定、修边、模型选择和查漏结论优先。更改保留框时请重新核实关联的重复项。</p>
+<p><b>核对全图</b>　点击预览六类数量和结论，核实原图后再点击确认。仍有待查、修订、漏标提示、未通过补框，或全图没有通过项时，请逐项处理。悬停可查看原因。机器不能确认无目标。</p>
+<p>左侧「需人工判定」还包括疑似漏标、未通过补框和仅剩排除的待查图片。点「疑似漏标」定位，点「载入轮廓」建待查补框，修边后单独通过。已有查漏结论或附近有补框时该功能禁用。建议加载失败时仍可人工审核。IoU 只表示模型间一致性。</p>
+<p>按图号、场景或候选来源筛选。选择分工人数与组号后，可复制分工链接。分组按图号取余，同一批请使用相同人数。链接不含访问文件，分组仅用于分工。</p>
 <p>空格查看原图，滚轮缩放，左右方向键换图。点候选切换模型，使用画笔或橡皮修边。需要补标时先画框，再手绘并通过掩码。逐类选择查漏结论，六类均确认才计入已审完。</p>
 <p>修改会先加密保存在本机，再自动同步到服务器。顶部显示“已同步”后即可换设备。离线期间切勿清除站点数据，请在原浏览器解锁并联网补传。请勿使用隐私窗口。</p>
 <p>多人修改同图产生冲突时，点击顶部同步状态比较版本并处理。标注人使用自填姓名或代号，分组仅供分工，访问范围由访问文件决定。请只使用一个标签页编辑。导出的备份包含明文审核记录。</p>
@@ -79,8 +91,13 @@
 <option value="fast">可直接核对全图（未开始）</option>
 <option value="human">需人工判定的图片</option>
 <option value="look">含重点待查实例</option>
+<option value="duplicate">重复待判</option>
+<option value="helmet">仅帽误人待判</option>
+<option value="record">回查历史通过项</option>
+<option value="excluded">查看自动排除</option>
 <option value="miss">有疑似漏标待查</option>
-<option value="ok">有可采纳建议</option></select>
+<option value="ok">有可采纳建议</option>
+<option value="auto">含自动处理候选</option></select>
 <div id="crossStatus" role="status" hidden><span></span><button id="crossRetry" hidden>重试</button></div>
 </div>
 <label class="special"><input id="helm" type="checkbox">原有安全帽框但缺人员及行为框</label><div class="caption" id="scope">选择类别后按该类筛选</div>
@@ -106,20 +123,20 @@
 </section>
 <aside class="right">
 <div class="title">逐类查漏 <small id="cc"></small></div>
-<div class="caption">缺标签不代表无目标，请检查整幅原图。</div>
+<div class="caption">确认完整或无目标时一并保存该类预通过和排除。请先核实原图。</div>
 <div id="checks"></div>
 <div class="title">候选实例 <small id="ic"></small></div>
 <div id="crossBar" hidden>
-  <div class="line"><div id="crossCounts"></div>
-  <label title="隐藏已通过、已驳回及可批量采纳的实例。需要逐类检查整图。"><input id="crossOnly" type="checkbox">仅人工待查</label></div>
-  <div class="line"><button id="crossUse" type="button" disabled>采纳本图建议</button>
+  <div class="line"><b id="crossCounts" role="status"></b><label title="取消勾选可查看全部卡片"><input id="crossOnly" type="checkbox" checked><span id="crossOnlyLabel">仅人工待查</span></label></div>
+  <div class="line" id="crossAutoLine"><span id="crossAuto"></span><button id="crossReveal" type="button" aria-pressed="false">查看/纠正自动处理</button></div>
+  <div class="line"><button id="crossUse" type="button" disabled>采纳建议</button>
   <button id="crossReview" type="button" aria-haspopup="dialog" disabled>核对全图</button></div>
 </div>
-<div id="crossEmpty" class="caption" hidden>暂无待判实例，仍需逐类查漏。</div>
+<div id="crossEmpty" class="caption" hidden></div>
 <div id="cards"></div>
 </aside>
-</main></div><script src="storage.js?v=cross2"></script><script src="vault.js?v=cross2"></script><script src="app.js?v=cross2"></script><dialog id="teamPanel"><h2>团队同步</h2><p id="syncInfo"></p><p id="syncHint"></p>
+</main></div><script src="storage.js?v=cross3"></script><script src="vault.js?v=cross3"></script><script src="app.js?v=cross3"></script><dialog id="teamPanel"><h2>团队同步</h2><p id="syncInfo"></p><p id="syncHint"></p>
 <div id="conflictList"></div>
 <div id="compareBox" hidden><h3 id="conflictId"></h3><b>本机版本</b><p id="localText"></p><b>服务器版本</b><p id="remoteText"></p>
 <div id="diff"></div><button id="localCopy">先备份本机记录</button><button id="takeServer">采用服务器版本</button><button id="keepMine">保留本机并上传</button></div>
-<button class="light" id="retrySync">立即同步</button> <button id="closeTeam">关闭</button></dialog><script src="sync.js?v=cross2"></script></body></html>
+<button class="light" id="retrySync">立即同步</button> <button id="closeTeam">关闭</button></dialog><script src="sync.js?v=cross3"></script></body></html>

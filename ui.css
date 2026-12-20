@@ -135,3 +135,50 @@ header{gap:10px}header>*{white-space:nowrap}
  .crossPreview th,.crossPreview td{padding:5px 1px}
  .crossDecide button{padding:6px;font-size:12px}
 }
+
+/* Compact layout retains a usable card viewport on laptop screens. */
+#crossAutoLine{border-block:1px solid #cde7e2;padding:5px 0}
+#crossAuto{font-variant-numeric:tabular-nums;white-space:nowrap}
+#crossBar #crossReveal{flex:0 1 auto;border:0;font-size:12px;text-decoration:underline;text-underline-offset:2px;color:#00695c;background:none;padding:2px}
+#crossBar #crossReveal[aria-pressed=true]{color:#8c461f}
+.crossBadge.excluded{background:#fcece9;color:#984234}
+.card .crossRisk{color:#9a4517;font-weight:600}
+.crossLinks{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+.crossLinks button{color:#075b70;background:#ebf8fe;border-color:#a5d8e4;font-size:12px;white-space:normal}
+.crossLinks button:hover{background:#d4f2fa}
+#crossCompare{width:min(820px,95vw);max-height:94vh;border:0;border-radius:14px;color:#183542;padding:clamp(12px,2vw,20px)}
+#crossCompare::backdrop{background:#071d30bf}
+#crossPairImage{display:block;position:static;width:100%;height:min(60vh,580px);object-fit:contain;background:#101b23;border-radius:8px;cursor:auto;margin:10px 0;touch-action:auto}
+#crossPairButtons{justify-content:center;flex-wrap:wrap}
+#crossPairButtons button{min-height:38px;flex:1;white-space:normal;padding:6px}
+#crossPairButtons [aria-pressed=true]{color:#fff;background:#087a6a;border-color:#087a6a}
+#crossPairState{margin-top:8px;text-align:center;font-size:13px;color:#4b636f}
+#crossPairClose{flex-shrink:0}
+#crossDialog{width:min(930px,96vw)}
+.crossPreview{grid-template-columns:minmax(0,1fr) minmax(380px,1fr)}
+#crossRows td:nth-child(4){color:#984234}
+#checks .check{gap:5px}
+#checks small{font-variant-numeric:tabular-nums;line-height:1.25;min-width:0}
+#checks select{flex-shrink:0}
+@media(max-width:1160px){
+ #checks{padding-inline:9px}
+ #checks .check{font-size:13px;gap:4px}
+ #checks select{padding-inline:3px}
+ #crossAuto{font-size:11px}
+}
+@media(max-width:720px){
+ .crossLinks button{min-height:38px}
+ #crossPairButtons{gap:4px}
+ #crossPairButtons button{padding:4px;font-size:12px;min-height:44px}
+ #crossPairButtons button:last-child{flex:.6}
+ #crossPairImage{height:min(53vh,440px)}
+ .filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .crossPreview{display:block}
+ #crossRaw{display:block;max-height:22vh}
+ .crossPreview table{font-size:12px}
+}
+@media(max-height:820px){
+ #crossBar{padding-block:5px}
+ #crossBar .line+.line{margin-top:4px}
+ #crossAutoLine{padding:2px 0}
+}
