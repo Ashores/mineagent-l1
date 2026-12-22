@@ -639,7 +639,24 @@ const assist=(()=>{
        }
        if(refs.size)links.set(id,refs);
      }
-     items.set(r.uid,{previous:new Set(previous),ok:new Set(a.ok),look:new Set(a.look),yes:new Set(a.yes),no:new Set(a.no),why,miss,keep,duplicates,links,watch});
+     const batch=a.importWatch;
+     if(batch!==undefined){
+       assert(split==='test'&&object(batch)&&Number.isSafeInteger(batch.v)&&batch.v>0&&object(batch.targets));
+       const star=t=>{const c=keep.get(t)??t;return [c,...(duplicates.get(c)||[])]};
+       for(const [key,refs] of Object.entries(batch.targets)){
+         const i=Number(key),group=star(i);
+         assert(ids.has(i)&&String(i)===key&&object(refs)&&all.includes(i));
+         const linked=new Set(group.flatMap(t=>(watch.get(t)||[]).flatMap(star)));
+         assert(linked.size&&linked.size===Object.keys(refs).length);
+         for(const [n,v] of Object.entries(refs)){
+           assert(linked.has(+n)&&String(+n)===n&&Array.isArray(v)&&v.length===3);
+           const [act,model,mask]=v;
+           assert([null,'accept','reject'].includes(act)&&[null,'SAM3','SAM2.1'].includes(model));
+           assert(mask===null||object(mask)&&typeof mask.counts==='string'&&mask.size?.[0]===r.height&&mask.size?.[1]===r.width);
+         }
+       }
+     }
+     items.set(r.uid,{batch,uid:r.uid,previous:new Set(previous),ok:new Set(a.ok),look:new Set(a.look),yes:new Set(a.yes),no:new Set(a.no),why,miss,keep,duplicates,links,watch});
    }
    return items;
  }
@@ -685,6 +702,17 @@ const assist=(()=>{
  }
  function linkedChange(x,d,id){
    if(!x||!x.watch.size)return false;
+   // A linked decision confirmed in the same import is valid only for that precise neighborhood.
+   const pinned=x.batch?.targets?.[id];
+   const vote=d?.actions?.[id],aligned=vote==='reject'&&x.no.has(id)||vote==='accept'&&(x.ok.has(id)||x.yes.has(id));
+   if(pinned&&aligned&&!edited(d,id)&&(reviewStore.info(x.uid)?.sync?.base||0)>=x.batch.v){
+     return Object.entries(pinned).some(([j,[action,model,seg]])=>{
+       const current=d?.edits?.[j]??null;
+       return (d?.actions?.[j]??null)!==action||(d?.models?.[j]??null)!==model||
+        (current?.counts??null)!==(seg?.counts??null)||(current?.size?.[0]??null)!==(seg?.size?.[0]??null)||
+        (current?.size?.[1]??null)!==(seg?.size?.[1]??null);
+     });
+   }
    // Check the direct dependency and the entire same-object star. Never follow a cycle.
    const center=x.keep.get(id)??id;
    return [center,...(x.duplicates.get(center)||[])].some(i=>x.watch.get(i)?.some(j=>{

@@ -16,7 +16,7 @@ const online=(()=>{
    let b;
    for(let j=0;j<3;j++){
      try {
-       let r=await fetch(optional?path+'?v=cross4':path,{credentials:'omit',referrerPolicy:'no-referrer',cache:j?'reload':'default',signal:AbortSignal.timeout(optional?10000:25000)});
+       let r=await fetch(optional?path+'?v=batch22':path,{credentials:'omit',referrerPolicy:'no-referrer',cache:j?'reload':'default',signal:AbortSignal.timeout(optional?10000:25000)});
        if(!r.ok)throw Error(r.status);
        b=new Uint8Array(await r.arrayBuffer());break
      } catch(e) {
