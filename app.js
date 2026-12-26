@@ -641,7 +641,7 @@ const assist=(()=>{
      }
      const batch=a.importWatch;
      if(batch!==undefined){
-       assert(split==='test'&&object(batch)&&Number.isSafeInteger(batch.v)&&batch.v>0&&object(batch.targets));
+       assert((split==='test'||split==='train')&&object(batch)&&Number.isSafeInteger(batch.v)&&batch.v>0&&object(batch.targets));
        const star=t=>{const c=keep.get(t)??t;return [c,...(duplicates.get(c)||[])]};
        for(const [key,refs] of Object.entries(batch.targets)){
          const i=Number(key),group=star(i);
